@@ -270,34 +270,34 @@
           <h3 style="margin:0 0 16px 0; font-size:1.2rem; color:var(--text);">Contact</h3>
           <div style="display:flex; flex-direction:column; gap:12px;">
             {% if show.contact_email %}
-              <a href="{% if MASQUER_COORDONNEES_DIRECTES %}{{ url_for('demande_devis', show_id=show.id) }}{% else %}mailto:{{ show.contact_email }}{% endif %}" class="contact-item" style="display:flex; align-items:center; gap:12px; padding:12px 16px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; transition:all 0.2s ease;">
+              <a href="{{ url_for('demande_devis', show_id=show.id) }}" class="contact-item" style="display:flex; align-items:center; gap:12px; padding:12px 16px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; transition:all 0.2s ease;">
                 <span style="font-size:1.3rem;">✉️</span>
                 <div style="flex:1;">
                   <div style="font-size:0.8rem; color:var(--muted); margin-bottom:2px;">Email</div>
-                  <div style="font-weight:500; color:var(--primary);{% if MASQUER_COORDONNEES_DIRECTES %} user-select:none; -webkit-user-select:none; -moz-user-select:none; -ms-user-select:none; pointer-events:none;{% endif %}">{{ show.contact_email }}</div>
+                  <div style="font-weight:500; color:var(--primary);">{{ show.contact_email }}</div>
                 </div>
               </a>
             {% endif %}
             
             {% if show.contact_phone %}
-              <a href="tel:{{ show.contact_phone|replace(' ', '')|replace('.', '')|replace('-', '') }}" class="contact-item" style="display:flex; align-items:center; gap:12px; padding:12px 16px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; transition:all 0.2s ease;">
+              <a href="{{ url_for('demande_devis', show_id=show.id) }}" class="contact-item" style="display:flex; align-items:center; gap:12px; padding:12px 16px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; transition:all 0.2s ease;">
                 <span style="font-size:1.3rem;">📞</span>
                 <div style="flex:1;">
                   <div style="font-size:0.8rem; color:var(--muted); margin-bottom:2px;">Téléphone</div>
                   <div style="font-weight:600; color:var(--primary); font-size:1.05rem;">{{ show.contact_phone }}</div>
                 </div>
-                <span style="font-size:0.85rem; color:var(--primary); opacity:0.7;">Appeler →</span>
+                <span style="font-size:0.85rem; color:var(--primary); opacity:0.7;">Demander un devis →</span>
               </a>
             {% endif %}
             
             {% if show.site_internet %}
-              <a href="{{ show.site_internet }}" target="_blank" rel="noopener" class="contact-item" style="display:flex; align-items:center; gap:12px; padding:12px 16px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; transition:all 0.2s ease;">
+              <a href="{{ url_for('demande_devis', show_id=show.id) }}" class="contact-item" style="display:flex; align-items:center; gap:12px; padding:12px 16px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; transition:all 0.2s ease;">
                 <span style="font-size:1.3rem;">🌐</span>
                 <div style="flex:1;">
                   <div style="font-size:0.8rem; color:var(--muted); margin-bottom:2px;">Site internet</div>
                   <div style="font-weight:500; color:var(--primary); word-break:break-all;">{{ show.site_internet }}</div>
                 </div>
-                <span style="font-size:1.2rem; opacity:0.5;">→</span>
+                <span style="font-size:0.85rem; color:var(--primary); opacity:0.7;">Demander un devis →</span>
               </a>
             {% endif %}
 
@@ -748,8 +748,8 @@ a.social-bandeau:hover {
     <i class="fa fa-magic"></i> Demander un devis
   </a>
   {% if show.contact_phone %}
-  <a href="tel:{{ show.contact_phone|replace(' ', '')|replace('.', '')|replace('-', '') }}" style="background:linear-gradient(135deg,#1976d2,#1565c0); color:#fff;">
-    <i class="fa fa-phone"></i> Appeler
+  <a href="{{ url_for('demande_devis', show_id=show.id) }}" style="background:linear-gradient(135deg,#1976d2,#1565c0); color:#fff;">
+    <i class="fa fa-phone"></i> Demander un devis
   </a>
   {% endif %}
 </div>

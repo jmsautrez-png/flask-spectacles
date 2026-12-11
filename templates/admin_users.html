@@ -68,7 +68,7 @@
     </select>
   </div>
   <div style="overflow-x: auto;">
-    <table style="width: 100%; border-collapse: collapse; background: rgba(255,255,255,0.03); border-radius: 12px; overflow: hidden;">
+    <table id="admin-users-table" style="width: 100%; border-collapse: collapse; background: rgba(255,255,255,0.03); border-radius: 12px; overflow: hidden;">
       <thead>
         <tr style="background: rgba(255,255,255,0.1);">
           <th style="padding: 16px; text-align: left; color: #fff; font-weight: 600; border-bottom: 2px solid rgba(255,255,255,0.1);"></th>
@@ -337,6 +337,10 @@
   }
   .details-row:hover {
     background: rgba(255,255,255,0.04) !important;
+  }
+  #admin-users-table th,
+  #admin-users-table td {
+    padding: 8px 6px !important;
   }
 </style>
 
