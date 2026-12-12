@@ -257,10 +257,11 @@
       </div>
 
       <!-- Description -->
-      {% if show.description %}
+      {% set _description = show.description | strip_contact_info %}
+      {% if _description and _description | striptags | trim %}
         <div style="margin-bottom:32px; padding:20px; background:rgba(255,255,255,0.02); border-left:3px solid var(--primary); border-radius:8px;">
           <h3 style="margin:0 0 12px 0; font-size:1.1rem; color:var(--text);">Description</h3>
-          <div class="rich-content" style="line-height:1.7; color:#ddd; margin:0; font-size:1rem;">{{ show.description | safe }}</div>
+          <div class="rich-content" style="line-height:1.7; color:#ddd; margin:0; font-size:1rem;">{{ _description | safe }}</div>
         </div>
       {% endif %}
 

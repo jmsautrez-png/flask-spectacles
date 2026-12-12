@@ -815,6 +815,37 @@ def create_app() -> Flask:
         cut = s[:length].rsplit(" ", 1)[0].rstrip(",;:—-·.")
         return (cut or s[:length]) + "…"
 
+    # Filtre Jinja2 : retire de la description HTML les blocs contenant des coordonnées
+    # (e-mail, téléphone, icône de contact), déjà affichées dans la carte Contact.
+    # Le HTML est découpé aux fins de bloc / <br>, puis chaque morceau de texte
+    # qui contient une coordonnée est supprimé avec son séparateur.
+    _CONTACT_TEXT_RE = re.compile(
+        r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+        r"|(?:\+33\s?|0)[1-9](?:[\s.\-]?\d{2}){4}"
+        r"|[📞📱☎📧✉📩📇📲]"
+    )
+    _HTML_BREAK_RE = re.compile(r"(</p>|</div>|</li>|</h[1-6]>|<br\s*/?>)", re.IGNORECASE)
+
+    @app.template_filter('strip_contact_info')
+    def strip_contact_info(html_text):
+        if not html_text:
+            return html_text
+        import html as _html
+        parts = _HTML_BREAK_RE.split(str(html_text))
+        out = []
+        i = 0
+        while i < len(parts):
+            chunk = parts[i]
+            delim = parts[i + 1] if i + 1 < len(parts) else ""
+            text = _html.unescape(re.sub(r"<[^>]+>", " ", chunk))
+            if _CONTACT_TEXT_RE.search(text):
+                i += 2
+                continue
+            out.append(chunk)
+            out.append(delim)
+            i += 2
+        return "".join(out)
+
     # Filtre Jinja2 pour formater les âges
     @app.template_filter('format_age')
     def format_age(value):
