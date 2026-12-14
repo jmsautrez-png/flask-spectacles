@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Siège de {{ nom_cie or show.title }} - Spectacle'ment VØtre{% endblock %}
+{% block description %}Localisation du siège de {{ nom_cie or show.title }} sur la carte de France.{% endblock %}
+{% block content %}
+<style>
+  .siege-hero {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+    margin-bottom:18px;
+    padding:18px;
+    border-radius:18px;
+    background:linear-gradient(135deg, #101a35 0%, #163a5f 100%);
+    color:#fff;
+    box-shadow:0 10px 30px rgba(0,0,0,0.18);
+  }
+  .siege-hero h1 {
+    margin:0 0 6px 0;
+    font-size:clamp(1.4rem, 2.2vw, 2rem);
+  }
+  .siege-hero p {
+    margin:0;
+    opacity:0.9;
+    line-height:1.5;
+  }
+  .siege-hero a {
+    display:inline-flex;
+    align-items:center;
+    padding:10px 16px;
+    border-radius:10px;
+    text-decoration:none;
+    font-weight:700;
+    background:#fff;
+    color:#1976d2;
+  }
+  #siege-map {
+    width:100%;
+    height:min(72vh, 760px);
+    min-height:460px;
+    border-radius:18px;
+    box-shadow:0 8px 26px rgba(0,0,0,0.12);
+  }
+</style>
+
+<div style="max-width:1100px; margin:0 auto;">
+  <div class="siege-hero">
+    <div>
+      <h1>📍 Siège de {{ nom_cie or show.title }}</h1>
+      <p>{% if ville %}{{ ville }}{% endif %}{% if cp %} ({{ cp }}){% endif %}</p>
+    </div>
+    <a href="{{ url_for('show_detail_seo', slug=show_slug(show)) }}">← Retour au spectacle</a>
+  </div>
+
+  <div id="siege-map"></div>
+</div>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+  const siege = [{{ lat|tojson }}, {{ lng|tojson }}];
+  const franceCenter = [46.603354, 2.213749];
+  const map = L.map('siege-map', { scrollWheelZoom: true }).setView(franceCenter, 5);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  L.marker(siege).addTo(map).bindPopup({{ popup|tojson }}).openPopup();
+</script>
+{% endblock %}

@@ -4146,6 +4146,37 @@ def register_routes(app: Flask) -> None:
                                spectacles_une=spectacles_une, view_count=view_count,
                                reviews=reviews, avg_rating=avg_rating, review_count=len(reviews))
 
+    @app.route("/spectacle/<slug>/siege")
+    @limite_pages_publiques("120 per minute; 2000 per hour")
+    def show_siege_carte(slug: str):
+        """Carte de France avec une punaise sur le siège de la compagnie du spectacle."""
+        sid = show_id_from_slug(slug)
+        if not sid:
+            abort(404)
+        show = Show.query.get_or_404(sid)
+        if slug != show_slug(show):
+            return redirect(url_for("show_siege_carte", slug=show_slug(show)), code=301)
+
+        u = current_user()
+        if not show.approved and not (u and u.is_admin):
+            flash("Ce spectacle n'est pas encore approuvé.", "warning")
+            return redirect(url_for("home"))
+
+        from utils.geo import coords_from_obj
+        cie = show.user
+        coords = coords_from_obj(cie)
+        if not coords:
+            flash("La localisation du siège de cette compagnie n'est pas disponible.", "warning")
+            return redirect(url_for("show_detail_seo", slug=show_slug(show)))
+
+        nom_cie = cie.raison_sociale or show.raison_sociale or ""
+        ville = cie.ville or ""
+        cp = cie.code_postal or ""
+        popup = " — ".join(part for part in [nom_cie, f"{ville} ({cp})" if cp else ville] if part)
+        return render_template("show_siege_carte.html", show=show,
+                               lat=coords[0], lng=coords[1],
+                               nom_cie=nom_cie, ville=ville, cp=cp, popup=popup)
+
     # ---------------------------
     # Profil public d'une compagnie (SEO local business)
     # ---------------------------

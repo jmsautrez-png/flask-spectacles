@@ -256,6 +256,14 @@
         {% endif %}
       </div>
 
+      {% if show.user and (show.user.latitude is not none or show.user.code_postal) %}
+        <div style="margin:-12px 0 24px 0;">
+          <a href="{{ url_for('show_siege_carte', slug=show_slug(show)) }}" style="display:inline-flex; align-items:center; gap:6px; padding:7px 12px; color:var(--text); text-decoration:none; background:var(--panel); border:1px solid var(--border); border-radius:8px; font-size:0.9rem; font-weight:500;">
+            🗺️ Voir le siège sur la carte
+          </a>
+        </div>
+      {% endif %}
+
       <!-- Description -->
       {% set _description = show.description | strip_contact_info %}
       {% if _description and _description | striptags | trim %}

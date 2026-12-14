@@ -58,6 +58,48 @@ class TestShowDetailPhone:
         assert "Débloquer le téléphone" not in html
 
 
+class TestShowSiegeCarte:
+    """Bouton « Voir le siège sur la carte » et sa page de carte."""
+
+    def _show_for(self, user, **user_fields):
+        from models import db
+        from models.models import Show
+
+        for field, value in user_fields.items():
+            setattr(user, field, value)
+        show = Show(title="Spectacle siège", user=user, approved=True)
+        db.session.add(show)
+        db.session.commit()
+        return show
+
+    def test_map_places_pin_and_button_is_shown(self, client, normal_user):
+        from app import show_slug
+
+        show = self._show_for(normal_user, latitude=44.5, longitude=2.5)
+        slug = show_slug(show)
+
+        page = client.get(f"/spectacle/{slug}").get_data(as_text=True)
+        assert f"/spectacle/{slug}/siege" in page
+
+        resp = client.get(f"/spectacle/{slug}/siege")
+        html = resp.get_data(as_text=True)
+        assert resp.status_code == 200
+        assert "const siege = [44.5, 2.5];" in html
+
+    def test_map_redirects_when_company_has_no_location(self, client, normal_user):
+        from app import show_slug
+
+        show = self._show_for(normal_user)
+        slug = show_slug(show)
+
+        page = client.get(f"/spectacle/{slug}").get_data(as_text=True)
+        assert f"/spectacle/{slug}/siege" not in page
+
+        resp = client.get(f"/spectacle/{slug}/siege")
+        assert resp.status_code == 302
+        assert resp.headers["Location"].endswith(f"/spectacle/{slug}")
+
+
 class TestSeoPages:
     """Tests for thematic SEO pages."""
 
