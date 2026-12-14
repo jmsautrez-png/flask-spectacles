@@ -171,6 +171,7 @@ def _age_score(show_age_raw, dem_age_raw):
 #   "Moins de 500 €"                                 → (0, 500)
 #   "300 à 500 €"                                    → (300, 500)
 #   "730 à 930 € — Artiste / spectacle local (...)"  → (730, 930)
+#   "150 € / 300 €"                                  → (150, 300)
 #   "Plus de 5000 € — Événement d'envergure"         → (5000, 999999)
 #   "930 à 1200 € — Spectacle standard"              → (930, 1200)
 _NUM_RE = re.compile(r"(\d[\d\s]*)")

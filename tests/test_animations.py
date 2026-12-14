@@ -120,7 +120,7 @@ def test_no_name_contains_a_comma():
 
 
 def test_home_show_names_replace_the_old_animation_show_names():
-    assert ANIMATIONS["Spectacles d'animation"][:2] == [DOMICILE_ENFANT, DOMICILE_ADULTE]
+    assert ANIMATIONS["Spectacle | animation | conte"][:2] == [DOMICILE_ENFANT, DOMICILE_ADULTE]
     names = set(flat(SPECIALITES)) | set(ANIMATIONS_LABELS)
     assert "Spectacle d'animation enfant" not in names and "Spectacle d'animation adulte" not in names
 
@@ -130,7 +130,7 @@ def test_sector_sizes_and_folder_names():
     assert "Spectacles" not in SPECIALITES
     assert len(SPECIALITES["Spectacles divers"]) == 47
     assert len(flat(SPECIALITES)) == 133
-    assert len(flat(ANIMATIONS)) == 26
+    assert len(flat(ANIMATIONS)) == 27
     assert len(ANIMATIONS) == 7
 
 
@@ -170,6 +170,7 @@ def test_visibility_helper_and_label_detection():
     ("Moins de 300 €", (0, 300)),
     ("Moins de 500 €", (0, 500)),
     ("300 à 500 €", (300, 500)),
+    ("150 € / 300 €", (150, 300)),
     ("500 à 730 €", (500, 730)),
     ("730 à 930 € — Artiste / spectacle local (région / dpt)", (730, 930)),
     ("Plus de 5000 € — Événement d'envergure", (5000, 999999)),
@@ -179,13 +180,10 @@ def test_parse_budget(text, expected):
     assert matching._parse_budget(text) == expected
 
 
-def test_proposed_budgets_stay_on_their_side_of_730():
-    for text in BUDGETS_ANIMATION:
-        low, high = matching._parse_budget(text)
-        assert low is not None and high <= 730
-    for text in BUDGETS_SPECTACLE:
-        low, _ = matching._parse_budget(text)
-        assert low >= 730
+def test_animation_budgets_stay_below_spectacle_budgets():
+    highest_animation = max(matching._parse_budget(text)[1] for text in BUDGETS_ANIMATION)
+    lowest_spectacle = min(matching._parse_budget(text)[0] for text in BUDGETS_SPECTACLE)
+    assert highest_animation <= lowest_spectacle
 
 
 def test_low_budget_is_compatible_with_low_priced_artists_only():
@@ -230,7 +228,7 @@ def test_publish_form_offers_both_accordions_with_each_name_once(logged_in_clien
     page = Page(logged_in_client.get("/submit").get_data(as_text=True))
     values = page.values("specialites")
     assert page.sections.count("specialites") == 1 and page.sections.count("animations") == 1
-    assert len(values) == len(set(values)) == 159
+    assert len(values) == len(set(values)) == 160
     assert set(MOVED + NEW_SENIORS) <= set(values)
     assert PETIT_BUDGET in values
 
@@ -340,8 +338,8 @@ def test_request_edit_form_offers_the_generic_low_budget_case_as_a_checkbox(admi
     assert boxes[0].get("data-petit-budget") == "1"
 
 
-def test_generic_low_budget_case_ends_the_spectacles_d_animation_folder():
-    assert ANIMATIONS["Spectacles d'animation"][-1] == PETIT_BUDGET
+def test_generic_low_budget_case_ends_the_spectacle_animation_conte_folder():
+    assert ANIMATIONS["Spectacle | animation | conte"][-1] == PETIT_BUDGET
     assert PETIT_BUDGET in ANIMATIONS_LABELS
     assert PETIT_BUDGET not in flat(SPECIALITES)
 

@@ -161,8 +161,8 @@
         <div class="secteur-card secteur-animation">
           <input type="radio" id="secteur-animation" name="secteur" value="animation"{% if secteur_init == 'animation' %} checked{% endif %}>
           <label for="secteur-animation">
-            <span class="secteur-titre">Une animation</span>
-            <span class="secteur-prix">Petit budget · moins de 730 € possible</span>
+            <span class="secteur-titre">Une animation | un spectacle petit budget</span>
+            <span class="secteur-prix">Petit budget · moins de 400 € possible</span>
             <span class="secteur-ex">Père Noël, ateliers, maquillage, ballons, déambulation, mascottes, seniors et EHPAD…</span>
             <span class="secteur-cta" aria-hidden="true">Cliquez pour choisir</span>
           </label>
@@ -259,9 +259,9 @@
             <option value="{{ v_budget }}" selected>{{ v_budget }}</option>
             {% endif %}
           </select>
-          {% set note_spectacle = "Spectacles professionnels : à partir de 730 €. À ce tarif, seuls les artistes locaux (région / dpt) peuvent répondre ; plus votre budget monte, plus les artistes peuvent venir de loin, et les artistes locaux restent disponibles à tous les tarifs." %}
+          {% set note_spectacle = "Spectacles professionnels : seuls les artistes locaux (région / dpt) peuvent répondre aux petits budgets ; plus votre budget monte, plus les artistes peuvent venir de loin, et les artistes locaux restent disponibles à tous les tarifs." %}
           {% set note_none = "Choisissez d'abord ce que vous recherchez (un spectacle ou une animation) : les tarifs proposés en dépendent." if mode_secteur else "Cochez d'abord le type de spectacle ou d'animation recherché : les tarifs proposés en dépendent." %}
-          {% set note_animation = "Animations : petits budgets possibles (moins de 300 € à 730 €), les tarifs habituels restent proposés. Pour un spectacle (à partir de 730 €), faites une demande « spectacle » : après l'envoi, un bouton reprend vos informations." if mode_secteur else "Animations : des tarifs bas sont possibles. Pour un spectacle en plus, cochez-le dans « Type de spectacle recherché » : les tarifs à partir de 730 € s'afficheront." %}
+          {% set note_animation = "Animations : petits budgets possibles, les tarifs habituels restent proposés. Pour un spectacle, faites une demande « spectacle » : après l'envoi, un bouton reprend vos informations." if mode_secteur else "Animations : des tarifs bas sont possibles. Pour un spectacle en plus, cochez-le dans « Type de spectacle recherché » : les tarifs spectacles s'afficheront." %}
           <div id="budget-note" role="note"
                data-note-none="{{ note_none }}"
                data-note-spectacle="{{ note_spectacle }}"
@@ -801,6 +801,7 @@ document.addEventListener('DOMContentLoaded', function() {
   var placeholder = document.getElementById('budget-placeholder');
   var placeholderText = placeholder ? placeholder.textContent : '';
   var tiersBas = select.querySelectorAll('option[data-bas="1"]');
+  var tiersSpectacle = select.querySelectorAll('option:not([data-bas="1"]):not([value=""])');
   var blocs = document.querySelectorAll('[data-secteur-bloc]');
   var avecCartes = blocs.length > 0;
   var errSecteur = document.getElementById('secteur-error');
@@ -840,6 +841,12 @@ document.addEventListener('DOMContentLoaded', function() {
     tiersBas.forEach(function(o) {
       // Au chargement, un tarif bas déjà enregistré reste proposé
       var visible = (m === 'animation') || (initial && o.selected);
+      o.hidden = !visible;
+      o.disabled = !visible;
+    });
+    tiersSpectacle.forEach(function(o) {
+      // Une animation seule ne propose que les tarifs bas ; un tarif spectacle déjà enregistré reste proposé
+      var visible = (m !== 'animation') || (initial && o.selected);
       o.hidden = !visible;
       o.disabled = !visible;
     });

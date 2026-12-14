@@ -105,7 +105,7 @@ def test_publish_form_offers_two_cards_with_both_accordions_hidden(logged_in_cli
     assert page.hidden("spectacle") and page.hidden("animation")
     assert "Que présente votre fiche ?" in html
     assert "(cliquer sur l'un ou l'autre suivant votre choix)" in html
-    assert re.findall(r'<span class="secteur-titre">(.*?)</span>', html) == ["Un spectacle", "Une animation"]
+    assert re.findall(r'<span class="secteur-titre">(.*?)</span>', html) == ["Un spectacle", "Une animation | un spectacle petit budget"]
     cartes = re.search(r'<fieldset[^>]*id="secteur-choix".*?</fieldset>', html, re.S).group(0)
     assert "730" not in cartes and "Tarifs habituels" not in cartes and "Petit budget" not in cartes
     assert cartes.count('<span class="secteur-cta" aria-hidden="true">Cliquez pour choisir</span>') == 2

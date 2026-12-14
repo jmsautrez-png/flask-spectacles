@@ -601,7 +601,7 @@
     {{ accordion_checkboxes("specialites", specialites_data, current_specialites, "", "Vos spécialités artistiques", "#6a1b9a", "", "#fff", 5, item_notes={"Sosie": "Sosie", "Tribute": "Tribute"}) }}
     </div>
     <div{% if mode_secteur %} data-secteur-bloc="animation"{% if secteur_init != 'animation' %} hidden{% endif %}{% endif %}>
-    {{ accordion_checkboxes("specialites", animations_data, current_specialites, "", "Vos animations (petit budget)", "#00897b", "Cochez vos animations (5 maximum) : ateliers, Père Noël, personnages, seniors et EHPAD… Animation musicale, DJ, mariage : choisissez plutôt « Un spectacle » (dossier « Musique — Formats de prestation »).", "#fff", 5, section_key="animations") }}
+    {{ accordion_checkboxes("specialites", animations_data, current_specialites, "", "Spectacle | animation | conte", "#00897b", "Cochez vos animations (5 maximum) : ateliers, Père Noël, personnages, seniors et EHPAD… Animation musicale, DJ, mariage : choisissez plutôt « Un spectacle » (dossier « Musique — Formats de prestation »).", "#fff", 5, section_key="animations") }}
     </div>
 
     <div style="background:rgba(103,58,183,0.10); border:1px solid rgba(103,58,183,0.40); border-radius:10px; padding:14px 16px; margin:14px 0;">

@@ -176,8 +176,8 @@ def test_form_offers_two_cards_with_no_sector_chosen_and_both_accordions_hidden(
     assert page.hidden("spectacle") and page.hidden("animation")
     assert "Que recherchez-vous ?" in html
     assert "(cliquer sur l'un ou l'autre suivant votre choix)" in html
-    assert re.findall(r'<span class="secteur-titre">(.*?)</span>', html) == ["Un spectacle", "Une animation"]
-    assert "À partir de 730 € · artistes professionnels" in html and "Petit budget · moins de 730 € possible" in html
+    assert re.findall(r'<span class="secteur-titre">(.*?)</span>', html)         == ["Un spectacle", "Une animation | un spectacle petit budget"]
+    assert "À partir de 730 € · artistes professionnels" in html and "Petit budget · moins de 400 € possible" in html
     assert html.count('<span class="secteur-cta" aria-hidden="true">Cliquez pour choisir</span>') == 2
     assert "2) Public concerné" in html
     assert 'id="secteur-error"' in html
@@ -238,7 +238,7 @@ def test_mixed_public_request_is_refused_and_not_saved(client, fake_mail):
         assert "derniere_demande_id" not in session
 
 
-@pytest.mark.parametrize("labels", [[SPECTACLE], [ANIMATION], *([name] for name in ANIMATIONS["Spectacles d'animation"])])
+@pytest.mark.parametrize("labels", [[SPECTACLE], [ANIMATION], *([name] for name in ANIMATIONS["Spectacle | animation | conte"])])
 def test_pure_public_request_is_saved_and_remembered(client, fake_mail, labels):
     response = client.post("/demande_animation", data=valid_form(
         labels, budget=BUDGET_SPECTACLE if labels == [SPECTACLE] else "300 à 500 €"))

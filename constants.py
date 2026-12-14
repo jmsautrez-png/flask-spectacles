@@ -231,13 +231,14 @@ ANIMATIONS = {
     "Animation micro et présentation": [
         "Speaker",
     ],
-    "Spectacles d'animation": [
+    "Spectacle | animation | conte": [
         "Spectacle à domicile (goûter d'anniversaire)",
         "Spectacle à domicile pour adulte (anniversaire etc.)",
         "Prestidigitateur",
         "Mentaliste",
         "Close-up",
         "Ventriloque",
+        "Conteur / conteuse",
         "Spectacle ou animation petit budget",
     ],
     # Public seniors : budgets bas, artistes de proximité (accordéon, tour de chant, petits groupes…)
@@ -262,7 +263,7 @@ ANIMATIONS_DOSSIERS_PETIT_BUDGET = (
     "Déambulation, personnages et démonstrations",
     "Fête et jeux",
     "Animation micro et présentation",
-    "Spectacles d'animation",
+    "Spectacle | animation | conte",
     "Seniors et EHPAD",
 )
 
@@ -272,9 +273,11 @@ ANIMATIONS_DOSSIERS_PETIT_BUDGET = (
 ANIMATIONS_MENTIONS_PRIX = {}
 
 # Liste de budgets du formulaire de demande. Le calcul de compatibilité (utils/matching.py,
-# _parse_budget) lit ces textes : garder la forme « X à Y € », « Moins de X € », « Plus de X € ».
+# _parse_budget) lit ces textes : garder la forme « X à Y € », « X € / Y € », « Moins de X € »
+# ou « Plus de X € ».
 # Les textes de BUDGETS_SPECTACLE sont enregistrés dans les demandes existantes : ne pas les modifier.
 BUDGETS_SPECTACLE = (
+    "500 à 730 € — Spectacle moyen budget (spectacle local)",
     "730 à 930 € — Artiste / spectacle local (région / dpt)",
     "930 à 1200 € — Spectacle standard",
     "1200 à 1600 € — Spectacle plus élaboré",
@@ -285,9 +288,8 @@ BUDGETS_SPECTACLE = (
 )
 # Tarifs bas, ajoutés quand seules des animations « petit budget » sont cochées.
 BUDGETS_ANIMATION = (
-    "Moins de 300 €",
-    "300 à 500 €",
-    "500 à 730 €",
+    "150 € / 300 €",
+    "250 € / 400 €",
 )
 
 # ═══════════════════════════════════════════════════════════════════
