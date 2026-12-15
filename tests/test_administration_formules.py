@@ -26,7 +26,7 @@ def test_offer_discovery_button_opens_public_list_without_subscription(
         with client.session_transaction() as session:
             session["username"] = normal_user.username
     html = client.get("/abonnement-compagnie/appels-offres").get_data(as_text=True)
-    assert '<a class="offer-button" href="/demandes-animation">Découvrir les appels d\'offres</a>' in html
+    assert "🔓 Abonnement annuel Appels d'offres" in html
     assert client.get("/demandes-animation").status_code == 200
 
 
@@ -50,17 +50,12 @@ def test_calls_for_offers_page_is_independent(client):
     response = client.get("/abonnement-compagnie/appels-offres")
     assert response.status_code == 200
     html = response.get_data(as_text=True)
-    assert '<span class="offer-price">49 €</span>' in html
-    assert "par an TTC la première année, puis 99 €/an." in html
-    assert "Les appels d'offres : au cœur de votre activité sur la plateforme" in html
-    assert "Découvrez les demandes des écoles, APE, mairies, médiathèques, CSE, CF et CLSH." in html
-    assert "accès aux annonces complètes et aux coordonnées des organisateurs" in html
-    assert "<strong>Ce qui reste gratuit :</strong> la publication de vos spectacles et la réception de demandes de devis." in html
-    assert "sans commission sur votre prix initial" in html
-    assert "LE CŒUR DE LA MISE EN RELATION" in html
-    assert "<strong>1 000</strong><span>appels d'offres par an</span>" in html
-    assert "<strong>2 000</strong><span>demandes de devis par an</span>" in html
-    assert "<strong>50 000</strong><span>visites par an</span>" in html
+    assert "49 € TTC" in html
+    assert "puis 99 € TTC/an · email seulement, sans numéro de téléphone" in html
+    assert "99 € TTC" in html
+    assert "puis 179 € TTC/an · numéro de téléphone inclus" in html
+    assert "Aucun engagement l'année suivante" in html
+    assert "Découvrez les demandes des écoles" not in html
     assert 'class="pricing-panel"' not in html
     assert 'class="payroll-option"' not in html
     links = Links()

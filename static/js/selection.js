@@ -107,7 +107,7 @@
   }
 
   function paintAll() {
-    var btns = document.querySelectorAll(".btn-selection");
+    var btns = document.querySelectorAll(".btn-selection[data-sel-id]");
     Array.prototype.forEach.call(btns, paintButton);
   }
 

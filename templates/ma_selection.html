@@ -14,19 +14,66 @@
     </p>
   </div>
 
-  <!-- Liste de la sélection (rendue côté navigateur) -->
-  <div id="selection-mount" aria-live="polite"></div>
+  <!-- Carte des compagnies sélectionnées (affichée seulement si la sélection n'est pas vide) -->
+  <div id="selection-map-bar" style="display:none; justify-content:flex-end; margin-bottom:8px;">
+    <button type="button" id="selection-map-toggle" class="selection-item__remove" aria-expanded="false">Agrandir la carte</button>
+  </div>
+  <div id="selection-map" style="display:none; height:228px; border-radius:14px; margin-bottom:24px; box-shadow:0 8px 26px rgba(0,0,0,0.12);"></div>
+
+  <!-- Liste de la sélection (rendue côté navigateur) + demande groupée à l'administrateur -->
+  <form id="sel-form" method="post" action="{{ url_for('ma_selection_demande') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div id="selection-mount" aria-live="polite"></div>
+
+    <div id="selection-demande" style="display:none; margin-top:28px; padding:22px; border-radius:14px; background:var(--panel); color:var(--text); box-shadow:0 8px 26px rgba(0,0,0,0.12);">
+      <h2 style="font-size:1.25rem; margin:0 0 6px 0;">Envoyer ma sélection à l'administrateur</h2>
+      <p style="color:var(--muted); font-size:0.92rem; margin:0 0 16px 0;">
+        Cochez les spectacles à inclure, puis envoyez la demande groupée. Un récapitulatif vous sera adressé par courriel.
+      </p>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px;">
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem;">Nom *
+          <input type="text" name="nom" required value="{{ user.username if user else '' }}" style="padding:8px; border-radius:8px; border:1px solid var(--border);">
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem;">Structure *
+          <input type="text" name="structure" required value="{{ user.raison_sociale if user and user.raison_sociale else '' }}" style="padding:8px; border-radius:8px; border:1px solid var(--border);">
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem;">Email *
+          <input type="email" name="email" required value="{{ user.email if user and user.email else '' }}" style="padding:8px; border-radius:8px; border:1px solid var(--border);">
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem;">Téléphone *
+          <input type="tel" name="telephone" required value="{{ user.telephone if user and user.telephone else '' }}" style="padding:8px; border-radius:8px; border:1px solid var(--border);">
+        </label>
+      </div>
+      <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem; margin-top:12px;">Message
+        <textarea name="message" rows="3" required style="padding:8px; border-radius:8px; border:1px solid var(--border);"></textarea>
+      </label>
+      <button type="submit" class="btn-selection btn-selection--lg" style="margin-top:16px;">Envoyez ma demande</button>
+    </div>
+  </form>
 
 </div>
 {% endblock %}
 
 {% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 (function () {
   "use strict";
   var CATALOGUE_URL = "{{ url_for('catalogue') }}";
+  var SIEGES_URL = "{{ url_for('ma_selection_sieges') }}";
   var mount = document.getElementById("selection-mount");
   if (!mount) return;
+  var demandeEl = document.getElementById("selection-demande");
+  var mapEl = document.getElementById("selection-map");
+  var map = null;
+  var pinsLayer = null;
+  var requestId = 0;
+  var barEl = document.getElementById("selection-map-bar");
+  var toggleEl = document.getElementById("selection-map-toggle");
+  var mapExpanded = false;
+  var lastPoints = [];
+  var FRANCE_BOUNDS = [[41.3, -5.6], [51.2, 9.7]];
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -38,6 +85,7 @@
 
   function render() {
     var items = (window.Selection && window.Selection.list) ? window.Selection.list() : [];
+    demandeEl.style.display = items.length ? "" : "none";
 
     if (!items.length) {
       mount.innerHTML =
@@ -52,6 +100,7 @@
     items.forEach(function (it) {
       html +=
         '<div class="selection-item" data-id="' + esc(it.id) + '">' +
+          '<input type="checkbox" name="show_ids" value="' + esc(it.id) + '" class="selection-item__check" aria-label="Inclure « ' + esc(it.title || "Spectacle") + ' » dans la demande groupée">' +
           '<a class="selection-item__link" href="/show/' + esc(it.id) + '">' +
             (it.img
               ? '<img class="selection-item__img" src="' + esc(it.img) + '" alt="">'
@@ -82,6 +131,61 @@
     mount.innerHTML = html;
   }
 
+  function fitMap() {
+    if (mapExpanded) {
+      map.fitBounds(FRANCE_BOUNDS, { padding: [10, 10] });
+    } else if (lastPoints.length) {
+      map.fitBounds(lastPoints, { padding: [30, 30], maxZoom: 9 });
+    }
+  }
+
+  toggleEl.addEventListener("click", function () {
+    mapExpanded = !mapExpanded;
+    mapEl.style.height = mapExpanded ? "640px" : "228px";
+    toggleEl.textContent = mapExpanded ? "Réduire la carte" : "Agrandir la carte";
+    toggleEl.setAttribute("aria-expanded", mapExpanded ? "true" : "false");
+    map.invalidateSize();
+    fitMap();
+  });
+
+  function refreshMap() {
+    var ids = (window.Selection && window.Selection.list ? window.Selection.list() : []).map(function (it) {
+      return it.id;
+    });
+    if (!ids.length) {
+      mapEl.style.display = "none";
+      barEl.style.display = "none";
+      return;
+    }
+    mapEl.style.display = "";
+    barEl.style.display = "flex";
+    if (!map) {
+      map = L.map(mapEl).setView([46.603354, 2.213749], 5);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 18,
+        attribution: "&copy; OpenStreetMap contributors"
+      }).addTo(map);
+      pinsLayer = L.layerGroup().addTo(map);
+    }
+    var current = ++requestId;
+    fetch(SIEGES_URL + "?ids=" + encodeURIComponent(ids.join(",")), { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (cies) {
+        if (current !== requestId) return;
+        pinsLayer.clearLayers();
+        var points = [];
+        cies.forEach(function (c) {
+          L.marker([c.lat, c.lng])
+            .bindPopup('<a href="' + esc(c.url) + '">' + esc(c.nom) + "</a>")
+            .addTo(pinsLayer);
+          points.push([c.lat, c.lng]);
+        });
+        lastPoints = points;
+        fitMap();
+      })
+      .catch(function () { /* carte non critique : la liste reste disponible */ });
+  }
+
   mount.addEventListener("click", function (e) {
     var rm = e.target.closest ? e.target.closest("[data-remove]") : null;
     if (rm) {
@@ -95,8 +199,12 @@
     }
   });
 
-  document.addEventListener("selection:changed", render);
+  document.addEventListener("selection:changed", function () {
+    render();
+    refreshMap();
+  });
   render();
+  refreshMap();
 })();
 </script>
 {% endblock %}

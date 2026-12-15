@@ -246,19 +246,6 @@ def test_publication_page_of_a_spectacle_offers_an_animation(logged_in_client, n
     assert "Créer aussi une fiche d'animation" in page_text(response)
 
 
-def test_dashboard_offers_the_shortcut_on_pure_fiches_only(logged_in_client, normal_user):
-    spectacle = make_show(normal_user, SPECTACLE, title="Fiche spectacle")
-    animation = make_show(normal_user, ANIMATION, title="Fiche animation")
-    make_show(normal_user, f"{SPECTACLE},{ANIMATION}", title="Fiche mixte")
-    make_show(normal_user, None, title="Fiche vide")
-
-    html = logged_in_client.get("/dashboard").get_data(as_text=True)
-
-    assert html.count("Créer aussi une fiche") == 2
-    assert f"/submit?secteur=animation&amp;reprise={spectacle.id}" in html
-    assert f"/submit?secteur=spectacle&amp;reprise={animation.id}" in html
-
-
 def test_second_fiche_form_reuses_the_company_information(logged_in_client, normal_user):
     source = make_show(normal_user, SPECTACLE)
 

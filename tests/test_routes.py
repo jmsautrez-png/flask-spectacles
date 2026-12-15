@@ -30,32 +30,84 @@ class TestCatalogueRoute:
         assert resp.status_code == 200
 
 
-class TestShowDetailPhone:
-    @pytest.mark.parametrize("connected", [False, True])
-    def test_company_phone_is_public(self, client, normal_user, connected):
-        from app import show_slug
+class TestShowDetailContact:
+    """Compagnies abonnées : coordonnées masquées jusqu'à l'envoi d'une demande depuis la fiche spectacle."""
+
+    FORM = {"nom": "Léa", "structure": "Mairie test", "email": "lea@example.test", "telephone": "0612345678", "message": "Bonjour"}
+
+    def _show(self, user, subscribed):
         from models import db
         from models.models import Show
 
-        normal_user.is_subscribed = True
-        normal_user.formule_abonnement = "49"
+        user.is_subscribed = subscribed
+        user.subscribed_until = None
         show = Show(
-            title="Spectacle téléphone", user=normal_user, approved=True,
-            contact_phone="06 23 45 67 89",
+            title="Spectacle contact", user=user, approved=True,
+            contact_email="contact@cie.test", contact_phone="06 23 45 67 89",
         )
         db.session.add(show)
         db.session.commit()
-        if connected:
-            with client.session_transaction() as session:
-                session["username"] = normal_user.username
+        return show
 
-        response = client.get(f"/spectacle/{show_slug(show)}")
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
+    def test_abonnee_coordonnees_masquees_avec_formulaire(self, client, normal_user):
+        from app import show_slug
+
+        show = self._show(normal_user, subscribed=True)
+        html = client.get(f"/spectacle/{show_slug(show)}").get_data(as_text=True)
+        assert "06 23 45 67 89" not in html
+        assert "contact@cie.test" not in html
+        assert f"/spectacle/{show.id}/ecrire" in html
+
+    def test_non_abonnee_coordonnees_visibles_sans_formulaire(self, client, normal_user):
+        from app import show_slug
+
+        show = self._show(normal_user, subscribed=False)
+        html = client.get(f"/spectacle/{show_slug(show)}").get_data(as_text=True)
         assert "06 23 45 67 89" in html
-        assert html.count('href="tel:0623456789"') == 2
-        assert "Débloquer les coordonnées téléphoniques" not in html
-        assert "Débloquer le téléphone" not in html
+        assert f"/spectacle/{show.id}/ecrire" not in html
+
+    def test_demande_envoie_a_la_compagnie_et_debloque_les_coordonnees(self, app, client, normal_user):
+        from app import show_slug
+
+        show = self._show(normal_user, subscribed=True)
+        with app.mail.record_messages() as outbox:
+            resp = client.post(f"/spectacle/{show.id}/ecrire", data=self.FORM)
+        assert resp.status_code == 302
+        cie_mail = next(m for m in outbox if m.recipients == ["contact@cie.test"])
+        assert cie_mail.reply_to == self.FORM["email"]
+        admin = app.config.get("MAIL_DEFAULT_SENDER") or app.config.get("MAIL_USERNAME")
+        assert any(m.recipients == [admin] for m in outbox)
+
+        html = client.get(f"/spectacle/{show_slug(show)}").get_data(as_text=True)
+        assert "06 23 45 67 89" in html
+        assert f"/spectacle/{show.id}/ecrire" not in html
+
+    def test_demande_refusee_pour_compagnie_non_abonnee(self, app, client, normal_user):
+        show = self._show(normal_user, subscribed=False)
+        with app.mail.record_messages() as outbox:
+            resp = client.post(f"/spectacle/{show.id}/ecrire", data=self.FORM)
+        assert resp.status_code == 404
+        assert outbox == []
+
+    def test_admin_notifie_quand_une_compagnie_abonnee_recoit_une_demande(self, app, client, normal_user, admin_user):
+        from models.models import Notification
+
+        show = self._show(normal_user, subscribed=True)
+        client.post(f"/spectacle/{show.id}/ecrire", data=self.FORM)
+        notifs = Notification.query.filter_by(user_id=admin_user.id, type="demande").all()
+        assert len(notifs) == 1
+        assert "Spectacle contact" in notifs[0].body
+        assert Notification.query.filter_by(user_id=normal_user.id, type="demande").count() == 0
+
+    def test_demande_incomplete_ne_part_pas_et_ne_debloque_rien(self, app, client, normal_user):
+        from app import show_slug
+
+        show = self._show(normal_user, subscribed=True)
+        with app.mail.record_messages() as outbox:
+            client.post(f"/spectacle/{show.id}/ecrire", data={**self.FORM, "message": ""})
+        assert outbox == []
+        html = client.get(f"/spectacle/{show_slug(show)}").get_data(as_text=True)
+        assert "06 23 45 67 89" not in html
 
 
 class TestShowSiegeCarte:
@@ -98,6 +150,89 @@ class TestShowSiegeCarte:
         resp = client.get(f"/spectacle/{slug}/siege")
         assert resp.status_code == 302
         assert resp.headers["Location"].endswith(f"/spectacle/{slug}")
+
+
+class TestMaSelectionSieges:
+    """Punaises de « Ma sélection » : une par compagnie, seulement pour les spectacles approuvés avec localisation."""
+
+    def test_one_pin_per_company_with_profile_link(self, client, normal_user):
+        from models import db
+        from models.models import Show
+
+        normal_user.raison_sociale = "Cie Test Siège"
+        normal_user.latitude, normal_user.longitude = 44.5, 2.5
+        shows = [Show(title=f"Spectacle {i}", user=normal_user, approved=True) for i in range(2)]
+        db.session.add_all(shows)
+        db.session.commit()
+
+        ids = ",".join(str(s.id) for s in shows)
+        resp = client.get(f"/api/ma-selection/sieges?ids={ids}")
+        assert resp.status_code == 200
+        pins = resp.get_json()
+        assert len(pins) == 1
+        assert pins[0]["nom"] == "Cie Test Siège"
+        assert pins[0]["url"].startswith("/compagnie/")
+        assert (pins[0]["lat"], pins[0]["lng"]) == (44.5, 2.5)
+
+    def test_no_pin_for_unapproved_show_or_company_without_location(self, client, normal_user):
+        from models import db
+        from models.models import Show
+
+        show = Show(title="Spectacle non approuvé", user=normal_user, approved=False)
+        db.session.add(show)
+        db.session.commit()
+        resp = client.get(f"/api/ma-selection/sieges?ids={show.id}")
+        assert resp.get_json() == []
+
+        normal_user.latitude = normal_user.longitude = None
+        normal_user.code_postal = None
+        db.session.commit()
+        show.approved = True
+        db.session.commit()
+        resp = client.get(f"/api/ma-selection/sieges?ids={show.id}")
+        assert resp.get_json() == []
+
+
+class TestMaSelectionDemande:
+    """Demande groupée depuis « Ma sélection » : un courriel à l'administrateur, aucune trace en base."""
+
+    FORM = {"nom": "Léa", "structure": "Mairie test", "email": "lea@example.test", "telephone": "0612345678", "message": "Bonjour"}
+
+    def test_envoie_un_courriel_admin_avec_la_liste_cochee(self, app, client, normal_user):
+        from models import db
+        from models.models import Show
+
+        normal_user.raison_sociale = "Cie Groupée"
+        normal_user.is_subscribed = True
+        normal_user.subscribed_until = None
+        show = Show(title="Spectacle groupé", user=normal_user, approved=True)
+        db.session.add(show)
+        db.session.commit()
+
+        with app.mail.record_messages() as outbox:
+            resp = client.post("/ma-selection/demande", data={**self.FORM, "show_ids": [str(show.id)]})
+        assert resp.status_code == 302
+        admin = app.config.get("MAIL_DEFAULT_SENDER") or app.config.get("MAIL_USERNAME")
+        admin_mail = next(m for m in outbox if m.recipients == [admin])
+        assert "Cie Groupée" in admin_mail.html
+        assert "0612345678" in admin_mail.html
+        assert "Compagnie abonnée" in admin_mail.html
+        # Seuls l'administrateur et le demandeur reçoivent un courriel : aucune compagnie n'est contactée
+        assert sorted(m.recipients[0] for m in outbox) == sorted([admin, self.FORM["email"]])
+
+    def test_refuse_sans_telephone_ou_sans_spectacle_approuve(self, app, client, normal_user):
+        from models import db
+        from models.models import Show
+
+        show = Show(title="Spectacle en attente", user=normal_user, approved=False)
+        db.session.add(show)
+        db.session.commit()
+
+        with app.mail.record_messages() as outbox:
+            client.post("/ma-selection/demande", data={**self.FORM, "show_ids": [str(show.id)]})
+            client.post("/ma-selection/demande", data={**self.FORM, "telephone": "", "show_ids": [str(show.id)]})
+            client.post("/ma-selection/demande", data={**self.FORM, "message": "", "show_ids": [str(show.id)]})
+        assert outbox == []
 
 
 class TestSeoPages:

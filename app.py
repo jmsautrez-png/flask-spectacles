@@ -2275,6 +2275,18 @@ def _jeton_piege(adresse: str, user_agent: str) -> str:
     return f"{empreinte[:4]}-{empreinte[4:]}"
 
 
+_JOURS_FR = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+_MOIS_FR = [
+    "janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+    "août", "septembre", "octobre", "novembre", "décembre",
+]
+
+
+def _date_en_lettres(d: datetime) -> str:
+    """Date française en toutes lettres pour le mois et le jour, ex. « mardi 15 décembre 2026 »."""
+    return f"{_JOURS_FR[d.weekday()]} {d.day} {_MOIS_FR[d.month - 1]} {d.year}"
+
+
 def register_routes(app: Flask) -> None:
     limite_pages_publiques = functools.partial(_limite_pages_publiques, app)
 
@@ -4142,9 +4154,96 @@ def register_routes(app: Flask) -> None:
         if reviews:
             avg_rating = round(sum(r.rating for r in reviews) / len(reviews), 1)
         
+        coords_verrouillees = bool(
+            show.contact_email and show.user and show.user.has_active_subscription
+            and show.id not in session.get("coords_debloquees", [])
+        )
         return render_template("show_detail.html", show=show, user=u, admin_email=admin_email,
                                spectacles_une=spectacles_une, view_count=view_count,
-                               reviews=reviews, avg_rating=avg_rating, review_count=len(reviews))
+                               reviews=reviews, avg_rating=avg_rating, review_count=len(reviews),
+                               coords_verrouillees=coords_verrouillees)
+
+    @app.route("/spectacle/<int:show_id>/ecrire", methods=["POST"])
+    @limite_pages_publiques("3 per hour; 5 per day")
+    def show_ecrire_compagnie(show_id: int):
+        """Demande directe à une compagnie abonnée : courriel à son contact, copie à l'administrateur, coordonnées débloquées."""
+        show = Show.query.get_or_404(show_id)
+        if not (show.approved and show.contact_email and show.user and show.user.has_active_subscription):
+            abort(404)
+        slug_url = url_for("show_detail_seo", slug=show_slug(show))
+
+        nom = request.form.get("nom", "").strip()
+        structure = request.form.get("structure", "").strip()
+        email = request.form.get("email", "").strip()
+        telephone = request.form.get("telephone", "").strip()
+        message = request.form.get("message", "").strip()
+        if not all([nom, structure, email, telephone, message]) or not re.match(r"^[^@\s]+@[^@\s]+$", email):
+            flash("Merci de renseigner votre nom, votre structure, un courriel valide, votre téléphone et un message.", "danger")
+            return redirect(slug_url)
+
+        if not getattr(current_app, "mail", None):
+            flash("L'envoi de la demande n'est pas disponible pour le moment.", "danger")
+            return redirect(slug_url)
+
+        date_txt = _date_en_lettres(datetime.now())
+        body_html = f"""<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"><title>Demande de contact</title></head>
+<body style="font-family:Arial,sans-serif; color:#333; max-width:600px; margin:0 auto;">
+  <div style="background:linear-gradient(135deg,#1b5e20,#2e7d32); padding:20px; text-align:center; border-radius:8px 8px 0 0;">
+    <h2 style="color:#fff; margin:0;">Demande de contact pour « {html.escape(show.title or "")} »</h2>
+    <p style="color:rgba(255,255,255,0.85); margin:8px 0 0 0;">Via Spectacle'ment VØtre — {date_txt}</p>
+  </div>
+  <div style="background:#f9f9f9; padding:24px; border-radius:0 0 8px 8px; border:1px solid #e0e0e0;">
+    <table style="width:100%; border-collapse:collapse;">
+      <tr><td style="padding:6px 0; color:#666; width:120px;">Nom</td><td style="padding:6px 0; font-weight:600;">{html.escape(nom)}</td></tr>
+      <tr><td style="padding:6px 0; color:#666;">Structure</td><td style="padding:6px 0;">{html.escape(structure)}</td></tr>
+      <tr><td style="padding:6px 0; color:#666;">Email</td><td style="padding:6px 0;"><a href="mailto:{html.escape(email)}" style="color:#1b5e20;">{html.escape(email)}</a></td></tr>
+      <tr><td style="padding:6px 0; color:#666;">Téléphone</td><td style="padding:6px 0;">{html.escape(telephone)}</td></tr>
+    </table>
+    <h3 style="color:#1b5e20; border-bottom:2px solid #e0e0e0; padding-bottom:8px; margin-top:20px;">Message</h3>
+    <div style="background:#fff; padding:14px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap;">{html.escape(message)}</div>
+  </div>
+</body></html>"""
+
+        admin_addr = current_app.config.get("MAIL_DEFAULT_SENDER") or current_app.config.get("MAIL_USERNAME")
+        try:
+            msg = MailMessage(
+                subject=f"Demande de contact — {show.title}",
+                recipients=[show.contact_email],
+                reply_to=email,
+            )
+            msg.html = body_html
+            current_app.mail.send(msg)
+        except Exception as e:
+            current_app.logger.error(f"[MAIL] ✗ Demande directe à la compagnie impossible : {e}")
+            flash("Votre demande n'a pas pu être envoyée. Merci de réessayer plus tard.", "danger")
+            return redirect(slug_url)
+
+        try:
+            copie = MailMessage(
+                subject=f"[COPIE ADMIN] Demande directe — {show.title} → {show.contact_email}",
+                recipients=[admin_addr],
+                reply_to=email,
+            )
+            copie.html = body_html
+            current_app.mail.send(copie)
+        except Exception as e:
+            current_app.logger.warning(f"[MAIL] Copie administrateur non envoyée : {e}")
+
+        for admin_user in User.query.filter(User.is_admin.is_(True)).all():
+            db.session.add(Notification(
+                user_id=admin_user.id,
+                type="demande",
+                title="Demande directe à une compagnie abonnée",
+                body=f"{nom} ({structure}) a écrit à « {show.user.raison_sociale or show.user.username} » pour « {show.title} ».",
+                link=slug_url,
+            ))
+        db.session.commit()
+
+        session["coords_debloquees"] = list(session.get("coords_debloquees", [])) + [show.id]
+        flash("✅ Votre demande a bien été envoyée à la compagnie. Ses coordonnées sont désormais visibles.", "success")
+        return redirect(slug_url)
 
     @app.route("/spectacle/<slug>/siege")
     @limite_pages_publiques("120 per minute; 2000 per hour")
@@ -4176,6 +4275,31 @@ def register_routes(app: Flask) -> None:
         return render_template("show_siege_carte.html", show=show,
                                lat=coords[0], lng=coords[1],
                                nom_cie=nom_cie, ville=ville, cp=cp, popup=popup)
+
+    @app.route("/api/ma-selection/sieges")
+    @limite_pages_publiques("60 per minute; 600 per hour")
+    def ma_selection_sieges():
+        """Punaises de « Ma sélection » : un point par compagnie (siège), à partir des spectacles sélectionnés."""
+        from utils.geo import coords_from_obj
+        ids = {int(x) for x in request.args.get("ids", "").split(",") if x.strip().isdigit()}
+        if not ids:
+            return jsonify([])
+        shows = Show.query.filter(Show.id.in_(list(ids)[:30]), Show.approved.is_(True)).all()
+        par_cie = {}
+        for show in shows:
+            cie = show.user
+            if not cie or cie.id in par_cie or cie.is_admin or getattr(cie, "is_organisateur", False):
+                continue
+            coords = coords_from_obj(cie)
+            if not coords:
+                continue
+            par_cie[cie.id] = {
+                "nom": cie.raison_sociale or show.raison_sociale or "",
+                "url": url_for("compagnie_profile", slug=company_slug(cie)),
+                "lat": coords[0],
+                "lng": coords[1],
+            }
+        return jsonify(list(par_cie.values()))
 
     # ---------------------------
     # Profil public d'une compagnie (SEO local business)
@@ -4241,6 +4365,102 @@ def register_routes(app: Flask) -> None:
         # Page "sélection" (panier non marchand) : le contenu est géré côté
         # navigateur via localStorage, aucune donnée serveur n'est requise ici.
         return render_template("ma_selection.html", user=current_user())
+
+    @app.route("/ma-selection/demande", methods=["POST"])
+    @limite_pages_publiques("3 per hour; 5 per day")
+    def ma_selection_demande():
+        """Demande groupée : un seul courriel à l'administrateur pour les spectacles cochés dans « Ma sélection »."""
+        ids = sorted({int(x) for x in request.form.getlist("show_ids") if x.isdigit()})
+        shows = (
+            Show.query.filter(Show.id.in_(ids[:30]), Show.approved.is_(True)).all() if ids else []
+        )
+        if not shows:
+            flash("Cochez au moins un spectacle de votre sélection.", "danger")
+            return redirect(url_for("ma_selection"))
+
+        nom = request.form.get("nom", "").strip()
+        structure = request.form.get("structure", "").strip()
+        email = request.form.get("email", "").strip()
+        telephone = request.form.get("telephone", "").strip()
+        message = request.form.get("message", "").strip()
+        if not all([nom, structure, email, telephone, message]) or not re.match(r"^[^@\s]+@[^@\s]+$", email):
+            flash("Merci de renseigner votre nom, votre structure, un courriel valide, votre téléphone et un message.", "danger")
+            return redirect(url_for("ma_selection"))
+
+        if not getattr(current_app, "mail", None):
+            flash("L'envoi de la demande n'est pas disponible pour le moment.", "danger")
+            return redirect(url_for("ma_selection"))
+
+        lignes = ""
+        for show in shows:
+            cie = show.user
+            cie_nom = (cie.raison_sociale if cie else "") or ""
+            statut = (
+                '<span style="color:#1b5e20; font-weight:700;">Compagnie abonnée</span>'
+                if cie and cie.has_active_subscription
+                else '<span style="color:#b26a00; font-weight:700;">Compagnie non abonnée</span>'
+            )
+            lignes += (
+                f'<li style="padding:6px 0;">'
+                f'<a href="{url_for("show_detail_seo", slug=show_slug(show), _external=True)}" '
+                f'style="color:#1b5e20; font-weight:600;">{html.escape(show.title or "")}</a>'
+                f'{" — " + html.escape(cie_nom) if cie_nom else ""} — {statut}</li>'
+            )
+        date_txt = _date_en_lettres(datetime.now())
+        body_html = f"""<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"><title>Demande groupée</title></head>
+<body style="font-family:Arial,sans-serif; color:#333; max-width:600px; margin:0 auto;">
+  <div style="background:linear-gradient(135deg,#1b5e20,#2e7d32); padding:20px; text-align:center; border-radius:8px 8px 0 0;">
+    <h2 style="color:#fff; margin:0;">Demande groupée de compagnies</h2>
+    <p style="color:rgba(255,255,255,0.85); margin:8px 0 0 0;">Via Spectacle'ment VØtre — {date_txt}</p>
+  </div>
+  <div style="background:#f9f9f9; padding:24px; border-radius:0 0 8px 8px; border:1px solid #e0e0e0;">
+    <h3 style="color:#1b5e20; border-bottom:2px solid #e0e0e0; padding-bottom:8px;">Coordonnées du demandeur</h3>
+    <table style="width:100%; border-collapse:collapse;">
+      <tr><td style="padding:6px 0; color:#666; width:120px;">Nom</td><td style="padding:6px 0; font-weight:600;">{html.escape(nom)}</td></tr>
+      <tr><td style="padding:6px 0; color:#666;">Structure</td><td style="padding:6px 0;">{html.escape(structure)}</td></tr>
+      <tr><td style="padding:6px 0; color:#666;">Email</td><td style="padding:6px 0;"><a href="mailto:{html.escape(email)}" style="color:#1b5e20;">{html.escape(email)}</a></td></tr>
+      <tr><td style="padding:6px 0; color:#666;">Téléphone</td><td style="padding:6px 0;">{html.escape(telephone)}</td></tr>
+    </table>
+
+    <h3 style="color:#1b5e20; border-bottom:2px solid #e0e0e0; padding-bottom:8px; margin-top:20px;">Spectacles sélectionnés ({len(shows)})</h3>
+    <ul style="margin:0; padding-left:20px;">{lignes}</ul>
+
+    {f'<h3 style="color:#1b5e20; border-bottom:2px solid #e0e0e0; padding-bottom:8px; margin-top:20px;">Message</h3><div style="background:#fff; padding:14px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap;">{html.escape(message)}</div>' if message else ''}
+
+    <div style="margin-top:20px; text-align:center;">
+      <a href="mailto:{html.escape(email)}?subject=Réponse à votre demande groupée"
+         style="display:inline-block; padding:12px 28px; background:#1b5e20; color:#fff; text-decoration:none; border-radius:8px; font-weight:700;">
+        Répondre au demandeur
+      </a>
+    </div>
+  </div>
+</body></html>"""
+
+        admin_addr = current_app.config.get("MAIL_DEFAULT_SENDER") or current_app.config.get("MAIL_USERNAME")
+        try:
+            msg = MailMessage(
+                subject=f"Demande groupée — {len(shows)} spectacle(s) — {structure}",
+                recipients=[admin_addr],
+            )
+            msg.html = body_html
+            current_app.mail.send(msg)
+        except Exception as e:
+            current_app.logger.error(f"[MAIL] ✗ Envoi impossible (demande groupée) : {e}")
+            flash("Votre demande n'a pas pu être envoyée. Merci de réessayer plus tard.", "danger")
+            return redirect(url_for("ma_selection"))
+
+        # Récapitulatif identique au demandeur
+        try:
+            recap = MailMessage(subject="Votre demande groupée — Spectacle'ment VØtre", recipients=[email])
+            recap.html = body_html
+            current_app.mail.send(recap)
+        except Exception as e:
+            current_app.logger.warning(f"[MAIL] Récapitulatif non envoyé au demandeur : {e}")
+
+        flash("✅ Votre demande groupée a bien été envoyée ! Un récapitulatif vous a été adressé par courriel.", "success")
+        return redirect(url_for("ma_selection"))
 
     @app.route("/demande-devis/<int:show_id>", methods=["GET", "POST"])
     def demande_devis(show_id: int):

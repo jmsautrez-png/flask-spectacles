@@ -278,7 +278,23 @@
         <div style="margin-bottom:32px; padding:24px; background:var(--panel); border:1px solid var(--border); border-radius:12px;">
           <h3 style="margin:0 0 16px 0; font-size:1.2rem; color:var(--text);">Contact</h3>
           <div style="display:flex; flex-direction:column; gap:12px;">
-            {% if show.contact_email %}
+            {% if coords_verrouillees %}
+              <div style="padding:16px; background:rgba(255,255,255,0.03); border:1px dashed var(--primary); border-radius:8px;">
+                <p style="margin:0 0 6px 0; color:var(--text); font-weight:600;">✉️ 📞 Email et téléphone de la compagnie</p>
+                <p style="margin:0 0 14px 0; color:var(--muted); font-size:0.9rem;">Cette compagnie est abonnée. Envoyez-lui votre demande : ses coordonnées s'affichent aussitôt.</p>
+                <form method="post" action="{{ url_for('show_ecrire_compagnie', show_id=show.id) }}" style="display:flex; flex-direction:column; gap:10px;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="text" name="nom" placeholder="Votre nom" required maxlength="120" style="padding:10px; border-radius:6px; border:1px solid var(--border); background:#fff; color:#222;">
+                  <input type="text" name="structure" placeholder="Structure (école, association, mairie…)" required maxlength="160" style="padding:10px; border-radius:6px; border:1px solid var(--border); background:#fff; color:#222;">
+                  <input type="email" name="email" placeholder="Votre courriel" required maxlength="160" style="padding:10px; border-radius:6px; border:1px solid var(--border); background:#fff; color:#222;">
+                  <input type="tel" name="telephone" placeholder="Votre téléphone" required maxlength="40" style="padding:10px; border-radius:6px; border:1px solid var(--border); background:#fff; color:#222;">
+                  <textarea name="message" rows="4" placeholder="Votre message" required maxlength="3000" style="padding:10px; border-radius:6px; border:1px solid var(--border); background:#fff; color:#222;"></textarea>
+                  <button type="submit" style="padding:12px 18px; border:none; border-radius:8px; background:var(--primary); color:#fff; font-weight:700; cursor:pointer;">Envoyer ma demande à la compagnie</button>
+                </form>
+              </div>
+            {% endif %}
+
+            {% if show.contact_email and not coords_verrouillees %}
               <a href="{{ url_for('demande_devis', show_id=show.id) }}" class="contact-item" style="display:flex; align-items:center; gap:12px; padding:12px 16px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; transition:all 0.2s ease;">
                 <span style="font-size:1.3rem;">✉️</span>
                 <div style="flex:1;">
@@ -288,7 +304,7 @@
               </a>
             {% endif %}
             
-            {% if show.contact_phone %}
+            {% if show.contact_phone and not coords_verrouillees %}
               <a href="{{ url_for('demande_devis', show_id=show.id) }}" class="contact-item" style="display:flex; align-items:center; gap:12px; padding:12px 16px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:8px; color:var(--text); text-decoration:none; transition:all 0.2s ease;">
                 <span style="font-size:1.3rem;">📞</span>
                 <div style="flex:1;">

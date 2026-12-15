@@ -47,10 +47,8 @@
 .company-offers .payroll-option p { margin:8px 0; }
 .company-offers .payroll-option a { color:#a9d4ff; text-underline-offset:3px; }
 .company-offers .payroll-option a:focus-visible { outline:2px solid #fff; outline-offset:4px; }
-.company-offers .ao-offer { display:flex; flex-direction:column; align-items:stretch; gap:12px; border:2px solid #1976d2; background:linear-gradient(135deg,#152b48,#244e68); }
-.company-offers .ao-offer > .offer-button { align-self:flex-end; }
 @media(max-width:1000px) { .company-offers .offer-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media(max-width:520px) { .company-offers .offer-section { padding:18px; } .company-offers .pricing-panel { padding:14px; } .company-offers .included-grid, .company-offers .offer-grid { grid-template-columns:1fr; } .company-offers .offer-card h3, .company-offers .offer-card .offer-period, .company-offers .offer-limit { min-height:0; } .company-offers .ao-offer > .offer-button { align-self:stretch; } }
+@media(max-width:520px) { .company-offers .offer-section { padding:18px; } .company-offers .pricing-panel { padding:14px; } .company-offers .included-grid, .company-offers .offer-grid { grid-template-columns:1fr; } .company-offers .offer-card h3, .company-offers .offer-card .offer-period, .company-offers .offer-limit { min-height:0; } }
 </style>
 <div class="company-offers">
   {% if not service %}
@@ -136,22 +134,35 @@
   </aside>
 
   {% elif service == 'appels-offres' %}
-  <section class="offer-section ao-offer" aria-labelledby="ao-title">
-    <div style="flex:1;min-width:220px;">
-      <span class="offer-tag">LE CŒUR DE LA MISE EN RELATION</span>
-      <h1 id="ao-title">Les appels d'offres : au cœur de votre activité sur la plateforme</h1>
-      <div class="service-stats offer-stats" aria-label="La plateforme en chiffres">
-        <div class="service-stat"><strong>1 000</strong><span>appels d'offres par an</span></div>
-        <div class="service-stat"><strong>2 000</strong><span>demandes de devis par an</span></div>
-        <div class="service-stat"><strong>50 000</strong><span>visites par an</span></div>
+  {% if not user %}<a href="{{ url_for('register') }}" style="display:block; text-decoration:none; color:inherit; margin-bottom:22px;">{% endif %}
+  <div style="background:linear-gradient(135deg,#6a1b9a 0%,#8e24aa 100%); color:#fff; padding:22px 22px; border-radius:14px; box-shadow:0 4px 18px rgba(0,0,0,0.18); margin-bottom:22px;">
+    <h1 style="margin:0 0 8px 0; font-size:1.6rem;">🔓 Abonnement annuel Appels d'offres</h1>
+    <p style="margin:0 0 10px 0; font-size:1rem; line-height:1.55;">
+      Accès illimité aux coordonnées des organisateurs et à toutes les annonces publiées sur Spectacle'ment Vôtre.
+    </p>
+    <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:12px;">
+      <div style="background:rgba(255,255,255,0.15); padding:10px 14px; border-radius:10px; flex:1; min-width:220px;">
+        <div style="font-size:0.85rem; opacity:0.9;">Formule 49 €</div>
+        <div style="font-size:1.6rem; font-weight:800; line-height:1.1;">49 € TTC <span style="font-size:0.9rem; font-weight:600;">la 1ʳᵉ année</span></div>
+        <div style="font-size:0.9rem; margin-top:4px;">puis 99 € TTC/an · email seulement, sans numéro de téléphone</div>
       </div>
-      <p>Chaque jour, des organisateurs recherchent des spectacles et des animations. Retrouvez leurs demandes et proposez-leur directement votre compagnie.</p>
-      <p>Découvrez les demandes des écoles, APE, mairies, médiathèques, CSE, CF et CLSH. L'abonnement vous donne accès aux annonces complètes et aux coordonnées des organisateurs pour les contacter directement.</p>
-      <p class="offer-price-line"><span class="offer-price">49 €</span> <span class="offer-period">par an TTC la première année, puis 99 €/an.</span></p>
-      <p><strong>Ce qui reste gratuit :</strong> la publication de vos spectacles et la réception de demandes de devis. Vous échangez avec les organisateurs sans commission sur votre prix initial. Le secrétariat est un service complémentaire, proposé séparément.</p>
+      <div style="background:rgba(255,255,255,0.15); padding:10px 14px; border-radius:10px; flex:1; min-width:220px;">
+        <div style="font-size:0.85rem; opacity:0.9;">Formule avec téléphone</div>
+        <div style="font-size:1.6rem; font-weight:800; line-height:1.1;">99 € TTC <span style="font-size:0.9rem; font-weight:600;">la 1ʳᵉ année</span></div>
+        <div style="font-size:0.9rem; margin-top:4px;">puis 179 € TTC/an · numéro de téléphone inclus</div>
+      </div>
     </div>
-    <a class="offer-button" href="{{ url_for('demandes_animation') }}">Découvrir les appels d'offres</a>
-  </section>
+    <p style="margin:12px 0 0 0; font-size:0.9rem; line-height:1.5;">
+      📞 Téléphone : <span style="filter:blur(4px); user-select:none;">06 12 34 56 78</span>
+    </p>
+    <p style="margin:14px 0 0 0; font-size:0.9rem; opacity:0.95; line-height:1.5;">
+      ✅ Consultez les coordonnées &nbsp;·&nbsp; ✅ Postulez librement &nbsp;·&nbsp; ✅ Facture PDF envoyée par email<br>
+      ✅ <strong>Aucun engagement l'année suivante</strong> — vous choisissez de renouveler ou non<br>
+      ✅ <strong>Paiement sécurisé</strong> par carte, PayPal ou virement, après réception de la facture par email<br>
+      La présence dans l'annuaire, la publication de vos spectacles et les demandes de devis en direct restent <strong>gratuites</strong>.
+    </p>
+  </div>
+  {% if not user %}</a>{% endif %}
   {% endif %}
 </div>
 {% endblock %}
