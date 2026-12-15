@@ -1302,34 +1302,34 @@
   <div class="hamburger-menu" id="hamburger-menu">
     {% if user %}
     <a href="{{ url_for('admin_dashboard' if user.is_admin else 'company_dashboard') }}" class="menu-dashboard">Mon espace</a>
-    <a href="{{ url_for('messages_inbox') }}" style="position:relative;">📬 Messages <span id="msg-badge" style="display:none; position:absolute; top:-4px; right:-8px; background:#f44336; color:#fff; font-size:0.7rem; padding:2px 6px; border-radius:10px; font-weight:700;"></span></a>
-    <a href="{{ url_for('notifications_page') }}" style="position:relative;">🔔 Notifications <span id="notif-badge" style="display:none; position:absolute; top:-4px; right:-8px; background:#f44336; color:#fff; font-size:0.7rem; padding:2px 6px; border-radius:10px; font-weight:700;"></span></a>
-    <a href="{{ url_for('my_analytics') }}">📈 Mes stats</a>
+    <a href="{{ url_for('messages_inbox') }}" style="position:relative;">Messages <span id="msg-badge" style="display:none; position:absolute; top:-4px; right:-8px; background:#f44336; color:#fff; font-size:0.7rem; padding:2px 6px; border-radius:10px; font-weight:700;"></span></a>
+    <a href="{{ url_for('notifications_page') }}" style="position:relative;">Notifications <span id="notif-badge" style="display:none; position:absolute; top:-4px; right:-8px; background:#f44336; color:#fff; font-size:0.7rem; padding:2px 6px; border-radius:10px; font-weight:700;"></span></a>
+    <a href="{{ url_for('my_analytics') }}">Mes stats</a>
     {% if user_edition_libre_only %}
       {# Compagnie en édition libre stricte : lien Mes appels d'offres masqué #}
     {% elif user_has_show %}
     <a href="{{ url_for('mes_appels_offres') }}" class="menu-mes-appels">Mes appels d'offres</a>
     {% else %}
-    <span class="locked-link menu-mes-appels" data-tooltip="🔒 Publiez et faites valider un spectacle pour accéder à vos appels d'offres">🔒 Mes appels d'offres</span>
+    <span class="locked-link menu-mes-appels" data-tooltip="Publiez et faites valider un spectacle pour accéder à vos appels d'offres">Mes appels d'offres</span>
     {% endif %}
     {% endif %}
     <a href="{{ url_for('demande_animation') }}" class="menu-demande">Déposer une demande de spectacle</a>
     <a href="{{ url_for('submit_show') }}" class="menu-publier">Publier mon spectacle</a>
     <a href="{{ url_for('catalogue') }}" class="menu-catalogue">Catalogue</a>
-    <a href="{{ url_for('evenements') }}" class="menu-evenements">🎪 Événements</a>
+    <a href="{{ url_for('evenements') }}" class="menu-evenements">Événements</a>
     {% if user_edition_libre_only %}
       {# Compagnie en édition libre stricte : lien Appels d'offres masqué #}
     {% elif user and not user.is_admin and not user_has_show %}
-    <span class="locked-link menu-appels" data-tooltip="🔒 Publiez et faites valider un spectacle pour débloquer les appels d'offres">🔒 Appels d'offres</span>
+    <span class="locked-link menu-appels" data-tooltip="Publiez et faites valider un spectacle pour débloquer les appels d'offres">Appels d'offres</span>
     {% else %}
     <a href="{{ url_for('demandes_animation') }}" class="menu-appels">Appels d'offres</a>
     {% endif %}
     <a href="{{ url_for('contact') }}" class="menu-contact">Contact</a>
     <a href="{{ url_for('about') }}" class="menu-about">Qui sommes-nous</a>
-    <a href="{{ url_for('contact', sujet='don') }}" class="menu-soutenir">💛 Soutenir</a>
+    <a href="{{ url_for('contact', sujet='don') }}" class="menu-soutenir">Soutenir</a>
     <a href="/ecoles" class="menu-pedagogique">Intervention pédagogique</a>
     <a href="{{ url_for('abonnement_compagnie') }}" class="menu-abonnement">Nos services pour les compagnies</a>
-    <a href="{{ url_for('cgu') }}" class="menu-cgu">📄 CGU</a>
+    <a href="{{ url_for('cgu') }}" class="menu-cgu">CGU</a>
   </div>
 </div>
 
@@ -1410,7 +1410,7 @@
     <a href="{{ url_for('demande_animation') }}" class="footer-btn footer-btn-primary">
       ✨ Demande d'animation
     </a>
-    <a href="{{ url_for('abonnement_compagnie') }}" class="footer-btn footer-btn-glass">
+    <a href="{{ url_for('adhesion') }}" class="footer-btn footer-btn-glass">
       Abonnement Compagnie
     </a>
     <a href="{{ url_for('legal') }}" class="footer-btn footer-btn-outline">
