@@ -192,11 +192,24 @@ class TestMaSelectionSieges:
         resp = client.get(f"/api/ma-selection/sieges?ids={show.id}")
         assert resp.get_json() == []
 
+    def test_localisation_demandeur_depuis_la_ville_puis_le_code_postal(self, client, monkeypatch):
+        import utils.geo as geo
+
+        monkeypatch.setattr(geo, "coords_from_city", lambda ville, cp: (44.5, 3.5) if ville == "Mende" else None)
+        monkeypatch.setattr(geo, "coords_from_cp", lambda cp: (45.0, 4.0) if cp == "48000" else None)
+
+        resp = client.get("/api/ma-selection/localisation?cp=48000&ville=Mende")
+        assert resp.get_json() == {"lat": 44.5, "lng": 3.5}
+        resp = client.get("/api/ma-selection/localisation?cp=48000&ville=Inconnue")
+        assert resp.get_json() == {"lat": 45.0, "lng": 4.0}
+        resp = client.get("/api/ma-selection/localisation?cp=99999&ville=Inconnue")
+        assert resp.get_json() == {}
+
 
 class TestMaSelectionDemande:
-    """Demande groupée depuis « Ma sélection » : un courriel à l'administrateur, aucune trace en base."""
+    """Demande groupée depuis « Ma sélection » : un courriel à l'administrateur et une fiche conservée 6 mois."""
 
-    FORM = {"nom": "Léa", "structure": "Mairie test", "email": "lea@example.test", "telephone": "0612345678", "message": "Bonjour"}
+    FORM = {"nom": "Léa", "structure": "Mairie test", "email": "lea@example.test", "telephone": "0612345678", "code_postal": "48000", "ville": "Mende", "message": "Bonjour"}
 
     def test_envoie_un_courriel_admin_avec_la_liste_cochee(self, app, client, normal_user):
         from models import db
@@ -216,6 +229,7 @@ class TestMaSelectionDemande:
         admin_mail = next(m for m in outbox if m.recipients == [admin])
         assert "Cie Groupée" in admin_mail.html
         assert "0612345678" in admin_mail.html
+        assert "Mende (48000)" in admin_mail.html
         assert "Compagnie abonnée" in admin_mail.html
         # Seuls l'administrateur et le demandeur reçoivent un courriel : aucune compagnie n'est contactée
         assert sorted(m.recipients[0] for m in outbox) == sorted([admin, self.FORM["email"]])
@@ -232,7 +246,82 @@ class TestMaSelectionDemande:
             client.post("/ma-selection/demande", data={**self.FORM, "show_ids": [str(show.id)]})
             client.post("/ma-selection/demande", data={**self.FORM, "telephone": "", "show_ids": [str(show.id)]})
             client.post("/ma-selection/demande", data={**self.FORM, "message": "", "show_ids": [str(show.id)]})
+            client.post("/ma-selection/demande", data={**self.FORM, "ville": "", "show_ids": [str(show.id)]})
         assert outbox == []
+
+    @pytest.fixture(autouse=True)
+    def _geo_hors_reseau(self, app, monkeypatch):
+        # L'application est partagée par la session : on remet à zéro le compteur de la limite de demandes.
+        if getattr(app, "limiter", None):
+            app.limiter.reset()
+        import utils.geo as geo
+        monkeypatch.setattr(geo, "coords_from_city", lambda ville, cp: (44.5, 3.5))
+        monkeypatch.setattr(geo, "coords_from_cp", lambda cp: None)
+        monkeypatch.setattr(geo, "coords_from_obj", lambda obj: (45.0, 4.0))
+
+    @staticmethod
+    def _demande_conservee(**extra):
+        from models.models import DemandeSelection
+        base = dict(
+            nom="Léa", structure="Mairie test", email="lea@example.test", telephone="0612345678",
+            code_postal="48000", ville="Mende", message="Bonjour", lat=44.5, lng=3.5,
+            spectacles_json='[{"titre": "Spectacle carte", "url": "/show/1", "cie": "Cie Carte", "abonnee": true}]',
+            compagnies_json='[{"nom": "Cie Carte", "url": "/compagnie/cie-carte-1", "lat": 45.0, "lng": 4.0}]',
+        )
+        base.update(extra)
+        return DemandeSelection(**base)
+
+    def test_conserve_la_demande_avec_sa_carte(self, app, client, normal_user):
+        import json
+        from models import db
+        from models.models import DemandeSelection, Show
+
+        normal_user.raison_sociale = "Cie Carte"
+        show = Show(title="Spectacle carte", user=normal_user, approved=True)
+        db.session.add(show)
+        db.session.commit()
+
+        with app.mail.record_messages():
+            client.post("/ma-selection/demande", data={**self.FORM, "show_ids": [str(show.id)]})
+
+        demande = DemandeSelection.query.one()
+        assert demande.statut == "nouvelle"
+        assert (demande.lat, demande.lng) == (44.5, 3.5)
+        assert demande.nb_spectacles == 1
+        assert json.loads(demande.compagnies_json)[0]["nom"] == "Cie Carte"
+        assert (json.loads(demande.compagnies_json)[0]["lat"], json.loads(demande.compagnies_json)[0]["lng"]) == (45.0, 4.0)
+
+    def test_admin_retrouve_la_fiche_bascule_le_statut_et_supprime(self, app, admin_client, db):
+        from models.models import DemandeSelection
+
+        demande = self._demande_conservee()
+        db.session.add(demande)
+        db.session.commit()
+
+        html = admin_client.get("/admin/demandes-selection").get_data(as_text=True)
+        assert "Léa" in html
+        html = admin_client.get(f"/admin/demandes-selection/{demande.id}").get_data(as_text=True)
+        assert "Spectacle carte" in html
+        assert "Compagnie abonnée" in html
+
+        admin_client.post(f"/admin/demandes-selection/{demande.id}/statut")
+        assert DemandeSelection.query.get(demande.id).statut == "traitee"
+
+        admin_client.post(f"/admin/demandes-selection/{demande.id}/supprimer")
+        assert DemandeSelection.query.count() == 0
+
+        assert app.test_client().get("/admin/demandes-selection").status_code != 200
+
+    def test_purge_les_demandes_de_plus_de_six_mois(self, admin_client, db):
+        from datetime import datetime, timedelta
+        from models.models import DemandeSelection
+
+        db.session.add(self._demande_conservee(nom="Ancienne", created_at=datetime.utcnow() - timedelta(days=200)))
+        db.session.add(self._demande_conservee(nom="Récente", created_at=datetime.utcnow() - timedelta(days=10)))
+        db.session.commit()
+
+        admin_client.get("/admin/demandes-selection")
+        assert [d.nom for d in DemandeSelection.query.all()] == ["Récente"]
 
 
 class TestSeoPages:

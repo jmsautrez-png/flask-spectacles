@@ -8,7 +8,7 @@
 <div style="max-width:820px; margin:0 auto; color:#fff;">
 
   <div style="text-align:center; margin-bottom:24px;">
-    <h1 style="font-size:2rem; margin:0 0 8px 0; text-shadow:0 2px 8px #16244766;">📋 Ma sélection</h1>
+    <h1 style="font-size:2rem; margin:0 0 8px 0; text-shadow:0 2px 8px #16244766;">Ma sélection</h1>
     <p style="color:rgba(255,255,255,0.9); font-size:1rem; line-height:1.6; max-width:620px; margin:0 auto;">
       Regroupez ici les spectacles qui vous intéressent pour les retrouver facilement. Votre sélection est enregistrée dans votre navigateur, sans création de compte.
     </p>
@@ -43,7 +43,14 @@
         <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem;">Téléphone *
           <input type="tel" name="telephone" required value="{{ user.telephone if user and user.telephone else '' }}" style="padding:8px; border-radius:8px; border:1px solid var(--border);">
         </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem;">Code postal *
+          <input type="text" name="code_postal" required inputmode="numeric" maxlength="5" pattern="[0-9]{5}" value="{{ user.code_postal if user and user.code_postal else '' }}" style="padding:8px; border-radius:8px; border:1px solid var(--border);">
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem;">Ville *
+          <input type="text" name="ville" required style="padding:8px; border-radius:8px; border:1px solid var(--border);">
+        </label>
       </div>
+      <p style="color:var(--muted); font-size:0.85rem; margin:8px 0 0 0;">Votre localisation apparaît en punaise rouge sur la carte de votre sélection.</p>
       <label style="display:flex; flex-direction:column; gap:4px; font-size:0.9rem; margin-top:12px;">Message
         <textarea name="message" rows="3" required style="padding:8px; border-radius:8px; border:1px solid var(--border);"></textarea>
       </label>
@@ -74,6 +81,20 @@
   var mapExpanded = false;
   var lastPoints = [];
   var FRANCE_BOUNDS = [[41.3, -5.6], [51.2, 9.7]];
+  var LOCALISATION_URL = "{{ url_for('ma_selection_localisation') }}";
+  var cpInput = document.querySelector("#sel-form input[name=code_postal]");
+  var villeInput = document.querySelector("#sel-form input[name=ville]");
+  var requesterLayer = null;
+  var requesterPoint = null;
+  var requesterTimer = null;
+  var requesterReq = 0;
+  var REQUESTER_ICON = L.divIcon({
+    className: "",
+    html: '<svg width="24" height="34" viewBox="0 0 24 34" xmlns="http://www.w3.org/2000/svg"><path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 22 12 22s12-13 12-22C24 5.4 18.6 0 12 0z" fill="#e53935" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="4.5" fill="#fff"/></svg>',
+    iconSize: [24, 34],
+    iconAnchor: [12, 34],
+    popupAnchor: [0, -30]
+  });
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -132,12 +153,57 @@
   }
 
   function fitMap() {
+    if (!map) return;
     if (mapExpanded) {
       map.fitBounds(FRANCE_BOUNDS, { padding: [10, 10] });
-    } else if (lastPoints.length) {
-      map.fitBounds(lastPoints, { padding: [30, 30], maxZoom: 9 });
+      return;
+    }
+    var points = lastPoints.slice();
+    if (requesterPoint) points.push(requesterPoint);
+    if (points.length) {
+      map.fitBounds(points, { padding: [30, 30], maxZoom: 9 });
     }
   }
+
+  function drawRequester() {
+    if (!map) return;
+    if (!requesterLayer) requesterLayer = L.layerGroup().addTo(map);
+    requesterLayer.clearLayers();
+    if (requesterPoint) {
+      L.marker(requesterPoint, { icon: REQUESTER_ICON })
+        .bindPopup("Votre localisation (demandeur)")
+        .addTo(requesterLayer);
+    }
+  }
+
+  function updateRequester() {
+    var cp = cpInput ? cpInput.value.trim() : "";
+    var ville = villeInput ? villeInput.value.trim() : "";
+    var current = ++requesterReq;
+    if (!/^\d{5}$/.test(cp)) {
+      requesterPoint = null;
+      drawRequester();
+      return;
+    }
+    var url = LOCALISATION_URL + "?cp=" + encodeURIComponent(cp) + "&ville=" + encodeURIComponent(ville);
+    fetch(url, { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (current !== requesterReq) return;
+        requesterPoint = (data && data.lat != null && data.lng != null) ? [data.lat, data.lng] : null;
+        drawRequester();
+        fitMap();
+      })
+      .catch(function () { /* punaise non critique : la demande reste envoyable */ });
+  }
+
+  function scheduleRequester() {
+    clearTimeout(requesterTimer);
+    requesterTimer = setTimeout(updateRequester, 500);
+  }
+
+  if (cpInput) cpInput.addEventListener("input", scheduleRequester);
+  if (villeInput) villeInput.addEventListener("input", scheduleRequester);
 
   toggleEl.addEventListener("click", function () {
     mapExpanded = !mapExpanded;
@@ -181,6 +247,7 @@
           points.push([c.lat, c.lng]);
         });
         lastPoints = points;
+        drawRequester();
         fitMap();
       })
       .catch(function () { /* carte non critique : la liste reste disponible */ });
@@ -205,6 +272,7 @@
   });
   render();
   refreshMap();
+  if (cpInput && cpInput.value) scheduleRequester();
 })();
 </script>
 {% endblock %}

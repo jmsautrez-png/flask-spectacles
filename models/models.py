@@ -1,4 +1,5 @@
 # models/models.py
+import json
 import secrets
 from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -340,6 +341,30 @@ class DemandeEcole(db.Model):
     notes_admin = db.Column(db.Text, nullable=True)
     
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+# Demande groupée depuis « Ma sélection » : instantané conservé pour l'administrateur
+class DemandeSelection(db.Model):
+    __tablename__ = "demande_selection"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    nom = db.Column(db.String(150), nullable=False)
+    structure = db.Column(db.String(200), nullable=False)
+    email = db.Column(db.String(255), nullable=False)
+    telephone = db.Column(db.String(50), nullable=False)
+    code_postal = db.Column(db.String(10), nullable=False)
+    ville = db.Column(db.String(200), nullable=False)
+    lat = db.Column(db.Float, nullable=True)  # Punaise rouge du demandeur (absente si localisation introuvable)
+    lng = db.Column(db.Float, nullable=True)
+    message = db.Column(db.Text, nullable=True)
+    spectacles_json = db.Column(db.Text, nullable=False, default="[]")  # [{titre, url, cie, abonnee}]
+    compagnies_json = db.Column(db.Text, nullable=False, default="[]")  # [{nom, url, lat, lng}]
+    statut = db.Column(db.String(20), nullable=False, default="nouvelle")  # nouvelle, traitee
+
+    @property
+    def nb_spectacles(self):
+        return len(json.loads(self.spectacles_json or "[]"))
 
 
 # Modèle pour le compteur de visites de la page d'accueil

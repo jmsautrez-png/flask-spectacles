@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Demande « Ma sélection » #{{ demande.id }} - Admin{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  .sel-detail { max-width: 1100px; margin: 0 auto; padding: 20px; color: #fff; }
+  .sel-detail h1 { color: #ffc107; font-size: 1.4rem; margin: 0 0 6px; }
+  .sel-detail .sub { color: rgba(255,255,255,0.6); font-size: 0.9rem; margin-bottom: 20px; }
+  .sel-section { background: linear-gradient(135deg, #162447 0%, #1f4068 100%); border: 1px solid #355c7d; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  .sel-section h2 { color: #ffc107; font-size: 1.1rem; margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+  .sel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .sel-label { color: rgba(255,255,255,0.6); font-size: 0.85rem; }
+  .sel-value { color: #fff; }
+  .sel-list { margin: 0; padding-left: 20px; }
+  .sel-list li { padding: 4px 0; }
+  .sel-list a { color: #ffc107; font-weight: 600; }
+  .sel-map { height: 420px; border-radius: 10px; border: 1px solid #355c7d; }
+  .sel-msg { background: rgba(0,0,0,0.25); padding: 14px; border-radius: 8px; white-space: pre-wrap; }
+  .sel-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .sel-btn { padding: 10px 20px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; text-decoration: none; color: #fff; }
+  .sel-btn-ok { background: #4caf50; }
+  .sel-btn-back { background: #355c7d; }
+  .sel-btn-danger { background: #c62828; }
+  .sel-badge { display: inline-block; padding: 4px 12px; border-radius: 14px; font-size: 0.8rem; font-weight: 600; }
+  .sel-badge-nouvelle { background: #4caf50; color: #fff; }
+  .sel-badge-traitee { background: #2196f3; color: #fff; }
+  .sel-tag-abonnee { color: #81c784; font-weight: 600; }
+  .sel-tag-non { color: #ffb74d; font-weight: 600; }
+</style>
+
+<div class="sel-detail">
+  <a href="{{ url_for('admin_demandes_selection') }}" style="color:#ffc107;">← Retour aux demandes « Ma sélection »</a>
+  <h1 style="margin-top:12px;">🧺 Demande #{{ demande.id }} — {{ demande.nom }}</h1>
+  <div class="sub">
+    Reçue le {{ demande.created_at.strftime('%d/%m/%Y à %H:%M') if demande.created_at else '' }}
+    · <span class="sel-badge sel-badge-{{ demande.statut }}">{{ 'traitée' if demande.statut == 'traitee' else 'nouvelle' }}</span>
+  </div>
+
+  <div class="sel-section">
+    <h2>👤 Demandeur</h2>
+    <div class="sel-grid">
+      <div><div class="sel-label">Nom</div><div class="sel-value">{{ demande.nom }}</div></div>
+      <div><div class="sel-label">Structure</div><div class="sel-value">{{ demande.structure }}</div></div>
+      <div><div class="sel-label">Email</div><div class="sel-value"><a href="mailto:{{ demande.email }}" style="color:#ffc107;">{{ demande.email }}</a></div></div>
+      <div><div class="sel-label">Téléphone</div><div class="sel-value">{{ demande.telephone }}</div></div>
+      <div><div class="sel-label">Localisation</div><div class="sel-value">{{ demande.ville }} ({{ demande.code_postal }})</div></div>
+    </div>
+    {% if demande.message %}
+    <div class="sel-label" style="margin-top:16px;">Message</div>
+    <div class="sel-msg">{{ demande.message }}</div>
+    {% endif %}
+  </div>
+
+  <div class="sel-section">
+    <h2>🎭 Spectacles demandés ({{ spectacles|length }})</h2>
+    <ul class="sel-list">
+      {% for s in spectacles %}
+      <li>
+        <a href="{{ s.url }}">{{ s.titre }}</a>
+        {% if s.cie %} — {{ s.cie }}{% endif %}
+        — {% if s.abonnee %}<span class="sel-tag-abonnee">Compagnie abonnée</span>{% else %}<span class="sel-tag-non">Compagnie non abonnée</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="sel-section">
+    <h2>📍 Carte</h2>
+    {% if demande.lat is not none %}
+    <p class="sel-label" style="margin-top:0;">🔴 Punaise rouge : demandeur. 🔵 Punaises : compagnies.</p>
+    {% else %}
+    <p class="sel-label" style="margin-top:0;">Localisation du demandeur introuvable : seules les compagnies sont affichées.</p>
+    {% endif %}
+    <div id="sel-map" class="sel-map"></div>
+    {% if compagnies|selectattr('lat')|list|length == 0 and demande.lat is none %}
+    <p class="sel-label" style="margin-top:10px;">Aucune position disponible pour cette demande.</p>
+    {% endif %}
+  </div>
+
+  <div class="sel-section">
+    <div class="sel-actions">
+      <form method="POST" action="{{ url_for('admin_demande_selection_statut', demande_id=demande.id) }}" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="sel-btn sel-btn-ok">
+          {{ 'Remettre en nouvelle' if demande.statut == 'traitee' else '✔ Marquer comme traitée' }}
+        </button>
+      </form>
+      <form method="POST" action="{{ url_for('admin_demande_selection_supprimer', demande_id=demande.id) }}" style="margin:0;" onsubmit="return confirm('Supprimer définitivement cette demande ?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="sel-btn sel-btn-danger">Supprimer</button>
+      </form>
+    </div>
+    <p class="sel-label" style="margin:14px 0 0;">Conservée 6 mois, puis supprimée automatiquement.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var REQUESTER = {% if demande.lat is not none %}{ lat: {{ demande.lat|tojson }}, lng: {{ demande.lng|tojson }} }{% else %}null{% endif %};
+  var COMPAGNIES = {{ compagnies|tojson }};
+  var REQUESTER_ICON = L.divIcon({
+    className: "",
+    html: '<svg width="24" height="34" viewBox="0 0 24 34" xmlns="http://www.w3.org/2000/svg"><path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 22 12 22s12-13 12-22C24 5.4 18.6 0 12 0z" fill="#e53935" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="4.5" fill="#fff"/></svg>',
+    iconSize: [24, 34],
+    iconAnchor: [12, 34],
+    popupAnchor: [0, -30]
+  });
+  var map = L.map("sel-map").setView([46.603354, 2.213749], 5);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18,
+    attribution: "&copy; OpenStreetMap contributors"
+  }).addTo(map);
+
+  var points = [];
+  COMPAGNIES.forEach(function (c) {
+    if (c.lat == null || c.lng == null) return;
+    L.marker([c.lat, c.lng]).bindPopup('<a href="' + c.url + '">' + c.nom.replace(/</g, "&lt;") + "</a>").addTo(map);
+    points.push([c.lat, c.lng]);
+  });
+  if (REQUESTER) {
+    L.marker([REQUESTER.lat, REQUESTER.lng], { icon: REQUESTER_ICON, zIndexOffset: 1000 })
+      .bindPopup({{ ('Demandeur : ' ~ demande.ville ~ ' (' ~ demande.code_postal ~ ')')|tojson }})
+      .addTo(map);
+    points.push([REQUESTER.lat, REQUESTER.lng]);
+  }
+  if (points.length) map.fitBounds(points, { padding: [30, 30], maxZoom: 9 });
+})();
+</script>
+{% endblock %}

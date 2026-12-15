@@ -42,6 +42,7 @@ print("✓ Imports standards OK")
 import uuid
 import secrets
 import html
+import json
 import requests  # Pour l'API de géolocalisation
 
 # Import global de boto3 pour éviter NameError
@@ -4301,6 +4302,21 @@ def register_routes(app: Flask) -> None:
             }
         return jsonify(list(par_cie.values()))
 
+    def _coords_demandeur(cp, ville):
+        from utils.geo import coords_from_city, coords_from_cp
+        cp = (cp or "").strip()
+        ville = (ville or "").strip()
+        return (coords_from_city(ville, cp) if ville else None) or (coords_from_cp(cp) if cp else None)
+
+    @app.route("/api/ma-selection/localisation")
+    @limite_pages_publiques("60 per minute; 600 per hour")
+    def ma_selection_localisation():
+        """Punaise rouge du demandeur sur la carte de « Ma sélection », calculée depuis le code postal et la ville saisis."""
+        coords = _coords_demandeur(request.args.get("cp", ""), request.args.get("ville", ""))
+        if not coords:
+            return jsonify({})
+        return jsonify({"lat": coords[0], "lng": coords[1]})
+
     # ---------------------------
     # Profil public d'une compagnie (SEO local business)
     # ---------------------------
@@ -4360,6 +4376,39 @@ def register_routes(app: Flask) -> None:
             cie_review_count=cie_review_count,
         )
 
+    def _enregistrer_demande_selection(shows, champs, coords_demandeur):
+        """Conserve la demande avec un instantané de la carte : punaise rouge du demandeur et punaises des compagnies."""
+        from models.models import DemandeSelection
+        from utils.geo import coords_from_obj
+        compagnies = {}
+        spectacles = []
+        for show in shows:
+            cie = show.user
+            if cie and cie.id not in compagnies:
+                coords = coords_from_obj(cie)
+                compagnies[cie.id] = {
+                    "nom": cie.raison_sociale or "",
+                    "url": url_for("compagnie_profile", slug=company_slug(cie)),
+                    "lat": coords[0] if coords else None,
+                    "lng": coords[1] if coords else None,
+                }
+            spectacles.append({
+                "titre": show.title or "",
+                "url": url_for("show_detail_seo", slug=show_slug(show)),
+                "cie": (cie.raison_sociale if cie else "") or "",
+                "abonnee": bool(cie and cie.has_active_subscription),
+            })
+        demande = DemandeSelection(
+            **champs,
+            lat=coords_demandeur[0] if coords_demandeur else None,
+            lng=coords_demandeur[1] if coords_demandeur else None,
+            spectacles_json=json.dumps(spectacles, ensure_ascii=False),
+            compagnies_json=json.dumps(list(compagnies.values()), ensure_ascii=False),
+        )
+        db.session.add(demande)
+        _purger_demandes_selection()
+        db.session.commit()
+
     @app.route("/ma-selection")
     def ma_selection():
         # Page "sélection" (panier non marchand) : le contenu est géré côté
@@ -4382,9 +4431,11 @@ def register_routes(app: Flask) -> None:
         structure = request.form.get("structure", "").strip()
         email = request.form.get("email", "").strip()
         telephone = request.form.get("telephone", "").strip()
+        code_postal = request.form.get("code_postal", "").strip()
+        ville = request.form.get("ville", "").strip()
         message = request.form.get("message", "").strip()
-        if not all([nom, structure, email, telephone, message]) or not re.match(r"^[^@\s]+@[^@\s]+$", email):
-            flash("Merci de renseigner votre nom, votre structure, un courriel valide, votre téléphone et un message.", "danger")
+        if not all([nom, structure, email, telephone, code_postal, ville, message]) or not re.match(r"^[^@\s]+@[^@\s]+$", email):
+            flash("Merci de renseigner votre nom, votre structure, un courriel valide, votre téléphone, votre code postal, votre ville et un message.", "danger")
             return redirect(url_for("ma_selection"))
 
         if not getattr(current_app, "mail", None):
@@ -4422,9 +4473,10 @@ def register_routes(app: Flask) -> None:
       <tr><td style="padding:6px 0; color:#666;">Structure</td><td style="padding:6px 0;">{html.escape(structure)}</td></tr>
       <tr><td style="padding:6px 0; color:#666;">Email</td><td style="padding:6px 0;"><a href="mailto:{html.escape(email)}" style="color:#1b5e20;">{html.escape(email)}</a></td></tr>
       <tr><td style="padding:6px 0; color:#666;">Téléphone</td><td style="padding:6px 0;">{html.escape(telephone)}</td></tr>
+            <tr><td style="padding:6px 0; color:#666;">Localisation</td><td style="padding:6px 0;">{html.escape(ville)} ({html.escape(code_postal)})</td></tr>
     </table>
 
-    <h3 style="color:#1b5e20; border-bottom:2px solid #e0e0e0; padding-bottom:8px; margin-top:20px;">Spectacles sélectionnés ({len(shows)})</h3>
+          <h3 style="color:#1b5e20; border-bottom:2px solid #e0e0e0; padding-bottom:8px; margin-top:20px;">Spectacles sélectionnés</h3>
     <ul style="margin:0; padding-left:20px;">{lignes}</ul>
 
     {f'<h3 style="color:#1b5e20; border-bottom:2px solid #e0e0e0; padding-bottom:8px; margin-top:20px;">Message</h3><div style="background:#fff; padding:14px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap;">{html.escape(message)}</div>' if message else ''}
@@ -4458,6 +4510,18 @@ def register_routes(app: Flask) -> None:
             current_app.mail.send(recap)
         except Exception as e:
             current_app.logger.warning(f"[MAIL] Récapitulatif non envoyé au demandeur : {e}")
+
+        # Conservation 6 mois pour l'administrateur (fiche + carte). Un échec d'enregistrement ne bloque pas la demande déjà envoyée.
+        try:
+            _enregistrer_demande_selection(
+                shows,
+                dict(nom=nom, structure=structure, email=email, telephone=telephone,
+                     code_postal=code_postal, ville=ville, message=message),
+                _coords_demandeur(code_postal, ville),
+            )
+        except Exception as e:
+            db.session.rollback()
+            current_app.logger.error(f"[SELECTION] Demande non conservée : {e}")
 
         flash("✅ Votre demande groupée a bien été envoyée ! Un récapitulatif vous a été adressé par courriel.", "success")
         return redirect(url_for("ma_selection"))
@@ -10784,6 +10848,65 @@ def admin_demande_ecole_notes(demande_id):
     db.session.commit()
     flash("Notes enregistrées.", "success")
     return redirect(url_for("admin_demande_ecole_detail", demande_id=demande_id))
+
+DUREE_CONSERVATION_DEMANDES_SELECTION = timedelta(days=182)
+
+def _purger_demandes_selection():
+    """Supprime les demandes « Ma sélection » de plus de 6 mois (pas de tâche planifiée : appelée à l'écriture et à la consultation admin)."""
+    from models.models import DemandeSelection
+    DemandeSelection.query.filter(
+        DemandeSelection.created_at < datetime.utcnow() - DUREE_CONSERVATION_DEMANDES_SELECTION
+    ).delete(synchronize_session=False)
+
+@app.route("/admin/demandes-selection")
+@login_required
+@admin_required
+def admin_demandes_selection():
+    """Demandes groupées « Ma sélection » conservées 6 mois (admin uniquement)."""
+    from models.models import DemandeSelection
+    _purger_demandes_selection()
+    db.session.commit()
+    demandes = DemandeSelection.query.order_by(DemandeSelection.created_at.desc()).all()
+    return render_template("admin_demandes_selection.html", user=current_user(), demandes=demandes)
+
+@app.route("/admin/demandes-selection/<int:demande_id>")
+@login_required
+@admin_required
+def admin_demande_selection_detail(demande_id):
+    """Fiche d'une demande « Ma sélection » : coordonnées, spectacles et carte."""
+    from models.models import DemandeSelection
+    demande = DemandeSelection.query.get_or_404(demande_id)
+    return render_template(
+        "admin_demande_selection_detail.html",
+        user=current_user(),
+        demande=demande,
+        spectacles=json.loads(demande.spectacles_json or "[]"),
+        compagnies=json.loads(demande.compagnies_json or "[]"),
+    )
+
+@app.route("/admin/demandes-selection/<int:demande_id>/statut", methods=["POST"])
+@login_required
+@admin_required
+def admin_demande_selection_statut(demande_id):
+    """Bascule une demande entre « nouvelle » et « traitée »."""
+    from models.models import DemandeSelection
+    demande = DemandeSelection.query.get_or_404(demande_id)
+    demande.statut = "nouvelle" if demande.statut == "traitee" else "traitee"
+    db.session.commit()
+    flash(f"Demande marquée : {'traitée' if demande.statut == 'traitee' else 'nouvelle'}.", "success")
+    return redirect(url_for("admin_demande_selection_detail", demande_id=demande_id))
+
+@app.route("/admin/demandes-selection/<int:demande_id>/supprimer", methods=["POST"])
+@login_required
+@admin_required
+def admin_demande_selection_supprimer(demande_id):
+    """Supprime immédiatement une demande « Ma sélection »."""
+    from models.models import DemandeSelection
+    demande = DemandeSelection.query.get_or_404(demande_id)
+    db.session.delete(demande)
+    db.session.commit()
+    flash("Demande supprimée.", "success")
+    return redirect(url_for("admin_demandes_selection"))
 
 @app.route("/admin/adhesions")
 @login_required
