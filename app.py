@@ -10908,6 +10908,110 @@ def admin_demande_selection_supprimer(demande_id):
     flash("Demande supprimée.", "success")
     return redirect(url_for("admin_demandes_selection"))
 
+def _compagnies_pour_devis():
+    """Compagnies avec un spectacle approuvé et un courriel, avec leurs spectacles et leur région/département pour le moteur de recherche."""
+    from utils.geo import dept_to_region
+    from utils.matching import _dept_code_from
+    titres = {}
+    for show in Show.query.filter(Show.approved.is_(True), Show.user_id.isnot(None)).order_by(Show.title).all():
+        titres.setdefault(show.user_id, []).append(show.title)
+    cies = User.query.filter(User.id.in_(list(titres))).order_by(User.raison_sociale).all()
+    resultat = []
+    for cie in cies:
+        if cie.is_admin or cie.is_organisateur or not cie.email:
+            continue
+        dept = _dept_code_from(cie)
+        resultat.append({
+            "id": cie.id,
+            "nom": cie.raison_sociale or cie.username,
+            "ville": cie.ville or "",
+            "cp": cie.code_postal or "",
+            "spectacles": titres[cie.id],
+            "dept": dept or "",
+            "region": dept_to_region(dept) or "",
+        })
+    return resultat
+
+@app.route("/admin/devis-groupe")
+@login_required
+@admin_required
+def admin_devis_groupe():
+    """Moteur de recherche des compagnies : l'administrateur coche celles à qui demander un devis groupé."""
+    from utils.geo import departements_par_region, region_choices
+    return render_template(
+        "admin_devis_groupe.html",
+        user=current_user(),
+        compagnies=_compagnies_pour_devis(),
+        regions=region_choices(),
+        departements_par_region=departements_par_region(),
+    )
+
+@app.route("/admin/devis-groupe/envoyer", methods=["POST"])
+@login_required
+@admin_required
+def admin_devis_groupe_envoyer():
+    """Un courriel par compagnie cochée, signé par l'administrateur. Les réponses vont à l'administrateur.
+    Une compagnie ne voit ni les autres destinataires ni le client final."""
+    ids = {int(x) for x in request.form.getlist("compagnie_ids") if x.isdigit()}
+    spectacles = request.form.get("spectacles", "").strip()
+    ville = request.form.get("ville", "").strip()
+    date_evt = request.form.get("date", "").strip()
+    message = request.form.get("message", "").strip()
+    signature = request.form.get("signature", "").strip()
+    if not ids or not all([spectacles, ville, date_evt, message, signature]):
+        flash("Cochez au moins une compagnie et renseignez les spectacles, la ville, la date, le message et la signature.", "danger")
+        return redirect(url_for("admin_devis_groupe"))
+    if not getattr(current_app, "mail", None):
+        flash("L'envoi des courriels n'est pas disponible pour le moment.", "danger")
+        return redirect(url_for("admin_devis_groupe"))
+
+    admin_addr = current_app.config.get("MAIL_DEFAULT_SENDER") or current_app.config.get("MAIL_USERNAME")
+    envoyes = 0
+    echecs = []
+    for cie in User.query.filter(User.id.in_(ids)).all():
+        nom_cie = cie.raison_sociale or cie.username
+        if cie.is_admin or cie.is_organisateur or not cie.email:
+            echecs.append(nom_cie)
+            continue
+        body_html = f"""<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"><title>Demande de devis</title></head>
+<body style="font-family:Arial,sans-serif; color:#333; max-width:600px; margin:0 auto;">
+  <div style="background:linear-gradient(135deg,#1b5e20,#2e7d32); padding:20px; text-align:center; border-radius:8px 8px 0 0;">
+    <h2 style="color:#fff; margin:0;">Demande de devis</h2>
+  </div>
+  <div style="background:#f9f9f9; padding:24px; border-radius:0 0 8px 8px; border:1px solid #e0e0e0;">
+    <p>Bonjour {html.escape(nom_cie)},</p>
+    <p>Nous souhaitons obtenir un devis pour les spectacles suivants :</p>
+    <table style="width:100%; border-collapse:collapse;">
+      <tr><td style="padding:6px 0; color:#666; width:120px; vertical-align:top;">Spectacles</td><td style="padding:6px 0; font-weight:600; white-space:pre-wrap;">{html.escape(spectacles)}</td></tr>
+      <tr><td style="padding:6px 0; color:#666;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
+      <tr><td style="padding:6px 0; color:#666;">Date</td><td style="padding:6px 0;">{html.escape(date_evt)}</td></tr>
+    </table>
+    <div style="background:#fff; padding:14px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap; margin-top:12px;">{html.escape(message)}</div>
+    <p style="margin-top:20px;">Merci de répondre directement à ce courriel.</p>
+    <p>{html.escape(signature)}</p>
+  </div>
+</body></html>"""
+        try:
+            msg = MailMessage(
+                subject=f"Demande de devis — {ville} — {date_evt}",
+                recipients=[cie.email],
+                reply_to=admin_addr,
+            )
+            msg.html = body_html
+            current_app.mail.send(msg)
+            envoyes += 1
+        except Exception as e:
+            current_app.logger.error(f"[DEVIS] Envoi impossible à {cie.email} : {e}")
+            echecs.append(nom_cie)
+
+    if envoyes:
+        flash(f"✅ Demande de devis envoyée à {envoyes} compagnie(s).", "success")
+    if echecs:
+        flash("Non envoyée à : " + ", ".join(echecs), "warning")
+    return redirect(url_for("admin_devis_groupe"))
+
 @app.route("/admin/adhesions")
 @login_required
 @admin_required

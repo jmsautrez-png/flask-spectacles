@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Devis groupé - Admin{% endblock %}
+
+{% block content %}
+<style>
+  .dg { max-width: 1100px; margin: 0 auto; padding: 20px; color: #fff; }
+  .dg h1 { color: #ffc107; font-size: 1.4rem; margin: 0 0 6px; }
+  .dg .sub { color: rgba(255,255,255,0.6); font-size: 0.9rem; margin-bottom: 20px; }
+  .dg-section { background: linear-gradient(135deg, #162447 0%, #1f4068 100%); border: 1px solid #355c7d; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  .dg-section h2 { color: #ffc107; font-size: 1.1rem; margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+  .dg-filtres { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .dg-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; max-height: 420px; overflow-y: auto; margin-top: 14px; }
+  .dg-cie { display: flex; gap: 8px; align-items: flex-start; background: rgba(0,0,0,0.2); padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .dg-cie[hidden] { display: none; }
+  .dg-cie small { color: rgba(255,255,255,0.6); }
+  .dg-label { display: block; color: rgba(255,255,255,0.7); font-size: 0.85rem; margin: 12px 0 4px; }
+  .dg-filtres .dg-label { margin-top: 0; }
+  .dg input[type=text], .dg select, .dg textarea { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #355c7d; background: rgba(0,0,0,0.25); color: #fff; box-sizing: border-box; }
+  .dg select option { background: #162447; }
+  .dg textarea { min-height: 90px; }
+  .dg-btn { padding: 12px 24px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; background: #4caf50; color: #fff; margin-top: 16px; }
+  .dg-legend { color: rgba(255,255,255,0.6); font-size: 0.85rem; margin-top: 8px; }
+</style>
+
+<div class="dg">
+  <a href="{{ url_for('admin_dashboard') }}" style="color:#ffc107;">← Retour au tableau de bord</a>
+  <h1 style="margin-top:12px;">📨 Devis groupé</h1>
+  <div class="sub">
+    Recherchez les compagnies par nom, spectacle, région ou département, puis cochez celles à consulter. Chaque compagnie reçoit un courriel séparé, sans voir les autres destinataires ni vos clients. Ses réponses vous arrivent directement.
+  </div>
+
+  <form method="POST" action="{{ url_for('admin_devis_groupe_envoyer') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="dg-section">
+      <h2>🔎 Rechercher des compagnies</h2>
+      <div class="dg-filtres">
+        <div>
+          <label class="dg-label" for="dg-f-nom">Nom de la compagnie</label>
+          <input type="text" id="dg-f-nom" autocomplete="off">
+        </div>
+        <div>
+          <label class="dg-label" for="dg-f-spectacle">Spectacle</label>
+          <input type="text" id="dg-f-spectacle" autocomplete="off">
+        </div>
+        <div>
+          <label class="dg-label" for="dg-f-region">Région</label>
+          <select id="dg-f-region">
+            <option value="">Toutes les régions</option>
+            {% for r in regions %}
+            <option value="{{ r }}">{{ r }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="dg-label" for="dg-f-dept">Département</label>
+          <select id="dg-f-dept"></select>
+        </div>
+      </div>
+      <div class="dg-legend"><span id="dg-visibles">{{ compagnies|length }}</span> compagnie(s) affichée(s) · <span id="dg-count">0</span> cochée(s)</div>
+      <div class="dg-list">
+        {% for c in compagnies %}
+        <label class="dg-cie" data-nom="{{ c.nom }}" data-spectacles="{{ c.spectacles|join(' | ') }}" data-region="{{ c.region }}" data-dept="{{ c.dept }}">
+          <input type="checkbox" name="compagnie_ids" value="{{ c.id }}">
+          <span>{{ c.nom }}<br><small>{{ c.ville }}{% if c.cp %} ({{ c.cp }}){% endif %}{% if c.region %} · {{ c.region }}{% endif %}<br>{{ c.spectacles|join(' · ') }}</small></span>
+        </label>
+        {% else %}
+        <p class="dg-legend">Aucune compagnie avec un spectacle approuvé et un courriel.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="dg-section">
+      <h2>✉️ Demande de devis</h2>
+      <label class="dg-label" for="dg-spectacles">Spectacles demandés</label>
+      <textarea id="dg-spectacles" name="spectacles" required></textarea>
+      <label class="dg-label" for="dg-ville">Ville</label>
+      <input type="text" id="dg-ville" name="ville" required>
+      <label class="dg-label" for="dg-date">Date</label>
+      <input type="text" id="dg-date" name="date" placeholder="ex. 12 mars 2027" required>
+      <label class="dg-label" for="dg-message">Message</label>
+      <textarea id="dg-message" name="message" required></textarea>
+      <label class="dg-label" for="dg-signature">Signature (votre nom)</label>
+      <input type="text" id="dg-signature" name="signature" value="{{ user.raison_sociale or user.username }}" required>
+      <button type="submit" class="dg-btn">Envoyer le devis aux compagnies cochées</button>
+    </div>
+  </form>
+</div>
+
+<script>
+(function () {
+  var DEPARTEMENTS = {{ departements_par_region|tojson }};
+  var fNom = document.getElementById("dg-f-nom");
+  var fSpectacle = document.getElementById("dg-f-spectacle");
+  var fRegion = document.getElementById("dg-f-region");
+  var fDept = document.getElementById("dg-f-dept");
+  var cartes = Array.prototype.slice.call(document.querySelectorAll(".dg-cie"));
+
+  function norm(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+
+  function remplirDepartements() {
+    var liste = DEPARTEMENTS[fRegion.value] || DEPARTEMENTS[""];
+    var courant = fDept.value;
+    fDept.innerHTML = "";
+    fDept.appendChild(new Option("Tous les départements", ""));
+    liste.forEach(function (d) { fDept.appendChild(new Option(d[1], d[0])); });
+    fDept.value = liste.some(function (d) { return d[0] === courant; }) ? courant : "";
+  }
+
+  function filtrer() {
+    var nom = norm(fNom.value), spectacle = norm(fSpectacle.value);
+    var region = fRegion.value, dept = fDept.value;
+    var visibles = 0;
+    cartes.forEach(function (carte) {
+      var ok = norm(carte.dataset.nom).indexOf(nom) !== -1
+        && norm(carte.dataset.spectacles).indexOf(spectacle) !== -1
+        && (!region || carte.dataset.region === region)
+        && (!dept || carte.dataset.dept === dept);
+      carte.hidden = !ok;
+      if (ok) visibles++;
+    });
+    document.getElementById("dg-visibles").textContent = visibles;
+  }
+
+  function rafraichir() {
+    var nb = 0;
+    cartes.forEach(function (carte) {
+      if (carte.querySelector('input[name="compagnie_ids"]').checked) nb++;
+    });
+    document.getElementById("dg-count").textContent = nb;
+  }
+
+  fNom.addEventListener("input", filtrer);
+  fSpectacle.addEventListener("input", filtrer);
+  fRegion.addEventListener("change", function () { remplirDepartements(); filtrer(); });
+  fDept.addEventListener("change", filtrer);
+  cartes.forEach(function (carte) {
+    carte.querySelector('input[name="compagnie_ids"]').addEventListener("change", rafraichir);
+  });
+
+  remplirDepartements();
+  filtrer();
+  rafraichir();
+})();
+</script>
+{% endblock %}

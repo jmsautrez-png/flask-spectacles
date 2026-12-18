@@ -510,6 +510,65 @@ class TestDemandesAnimationPages:
         assert map_resp.headers["Location"].endswith("/demandes-animation")
 
 
+class TestDevisGroupeAdmin:
+    """Devis groupé : l'administrateur écrit aux compagnies cochées, en son nom, sans révéler le client final."""
+
+    FORM = {"spectacles": "Spectacle A\nSpectacle B", "ville": "Mende", "date": "12 mars 2027",
+            "message": "Pouvez-vous nous faire un devis ?", "signature": "Laureline"}
+
+    @staticmethod
+    def _compagnie(username, nom, email, organisateur=False, cp=None):
+        from models import db
+        from models.models import Show, User
+        cie = User(username=username, raison_sociale=nom, email=email, is_organisateur=organisateur, code_postal=cp)
+        cie.set_password("secret")
+        db.session.add(cie)
+        db.session.flush()
+        db.session.add(Show(title=f"Show {username}", user=cie, approved=True))
+        db.session.commit()
+        return cie
+
+    def test_un_courriel_par_compagnie_cochee_avec_reponse_vers_admin(self, app, admin_client, db):
+        cochee = self._compagnie("cie-a", "Cie A", "a@example.test")
+        self._compagnie("cie-b", "Cie B", "b@example.test")
+
+        with app.mail.record_messages() as outbox:
+            resp = admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "compagnie_ids": [str(cochee.id)]})
+
+        assert resp.status_code == 302
+        assert len(outbox) == 1
+        assert outbox[0].recipients == ["a@example.test"]
+        assert outbox[0].reply_to == app.config.get("MAIL_DEFAULT_SENDER")
+        assert "Laureline" in outbox[0].html
+        assert "Mende" in outbox[0].html
+        assert "b@example.test" not in outbox[0].html
+
+    def test_refuse_sans_compagnie_ou_sans_message(self, app, admin_client, db):
+        cie = self._compagnie("cie-c", "Cie C", "c@example.test")
+
+        with app.mail.record_messages() as outbox:
+            admin_client.post("/admin/devis-groupe/envoyer", data=self.FORM)
+            admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "message": "", "compagnie_ids": [str(cie.id)]})
+
+        assert outbox == []
+
+    def test_liste_les_compagnies_sans_demandeurs(self, admin_client, db):
+        self._compagnie("cie-d", "Cie visible", "d@example.test")
+        self._compagnie("org-e", "Mairie cachée", "e@example.test", organisateur=True)
+
+        html = admin_client.get("/admin/devis-groupe").get_data(as_text=True)
+        assert "Cie visible" in html
+        assert "Mairie cachée" not in html
+
+    def test_moteur_expose_region_departement_et_spectacles(self, admin_client, db):
+        self._compagnie("cie-f", "Cie Occitane", "f@example.test", cp="48000")
+
+        html = admin_client.get("/admin/devis-groupe").get_data(as_text=True)
+        assert 'data-region="Occitanie"' in html
+        assert 'data-dept="48"' in html
+        assert 'data-spectacles="Show cie-f"' in html
+
+
 class TestEvenementsPage:
     """Tests for the evenements page."""
 
