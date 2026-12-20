@@ -513,7 +513,7 @@ class TestDemandesAnimationPages:
 class TestDevisGroupeAdmin:
     """Devis groupé : l'administrateur écrit aux compagnies cochées, en son nom, sans révéler le client final."""
 
-    FORM = {"spectacles": "Spectacle A\nSpectacle B", "ville": "Mende", "date": "12 mars 2027",
+    FORM = {"ville": "Mende", "date": "12 mars 2027",
             "message": "Pouvez-vous nous faire un devis ?", "signature": "Laureline"}
 
     @staticmethod
@@ -536,12 +536,27 @@ class TestDevisGroupeAdmin:
             resp = admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "compagnie_ids": [str(cochee.id)]})
 
         assert resp.status_code == 302
-        assert len(outbox) == 1
-        assert outbox[0].recipients == ["a@example.test"]
-        assert outbox[0].reply_to == app.config.get("MAIL_DEFAULT_SENDER")
-        assert "Laureline" in outbox[0].html
-        assert "Mende" in outbox[0].html
-        assert "b@example.test" not in outbox[0].html
+        cie_mails = [m for m in outbox if m.recipients == ["a@example.test"]]
+        assert len(cie_mails) == 1
+        assert cie_mails[0].reply_to == app.config.get("MAIL_DEFAULT_SENDER")
+        assert "Laureline" in cie_mails[0].html
+        assert "Mende" in cie_mails[0].html
+        assert "Show cie-a" in cie_mails[0].html
+        assert "/spectacle/" in cie_mails[0].html
+        assert "b@example.test" not in cie_mails[0].html
+        assert len(outbox) == 2
+
+    def test_recapitulatif_envoye_a_ladministrateur(self, app, admin_client, db):
+        cochee = self._compagnie("cie-r", "Cie R", "r@example.test")
+
+        with app.mail.record_messages() as outbox:
+            admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "compagnie_ids": [str(cochee.id)]})
+
+        recap = next(m for m in outbox if m.subject.startswith("[RECAP]"))
+        assert app.config.get("MAIL_DEFAULT_SENDER") in recap.recipients
+        assert "r@example.test" not in recap.recipients
+        assert "Cie R" in recap.html
+        assert "Show cie-r" in recap.html
 
     def test_refuse_sans_compagnie_ou_sans_message(self, app, admin_client, db):
         cie = self._compagnie("cie-c", "Cie C", "c@example.test")
@@ -567,6 +582,17 @@ class TestDevisGroupeAdmin:
         assert 'data-region="Occitanie"' in html
         assert 'data-dept="48"' in html
         assert 'data-spectacles="Show cie-f"' in html
+
+    def test_moteur_filtre_par_specialite_avec_detail_des_spectacles(self, admin_client, db):
+        from models.models import Show
+        cie = self._compagnie("cie-g", "Cie Concert", "g@example.test")
+        Show.query.filter_by(user_id=cie.id).update({"specialites": "Concert,Magie"})
+        db.session.commit()
+
+        html = admin_client.get("/admin/devis-groupe").get_data(as_text=True)
+        assert 'data-specialites="Concert|Magie"' in html
+        assert 'data-specs="Concert|Magie"' in html
+        assert 'name="filtre_specialite" value="Concert"' in html
 
 
 class TestEvenementsPage:

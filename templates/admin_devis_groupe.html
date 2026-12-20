@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_accordion_checkboxes.html" import accordion_checkboxes, accordion_checkboxes_js %}
 {% block title %}Devis groupé - Admin{% endblock %}
 
 {% block content %}
@@ -12,6 +13,8 @@
   .dg-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; max-height: 420px; overflow-y: auto; margin-top: 14px; }
   .dg-cie { display: flex; gap: 8px; align-items: flex-start; background: rgba(0,0,0,0.2); padding: 8px 10px; border-radius: 8px; cursor: pointer; }
   .dg-cie[hidden] { display: none; }
+  .dg-show { display: block; }
+  .dg-show[hidden] { display: none; }
   .dg-cie small { color: rgba(255,255,255,0.6); }
   .dg-label { display: block; color: rgba(255,255,255,0.7); font-size: 0.85rem; margin: 12px 0 4px; }
   .dg-filtres .dg-label { margin-top: 0; }
@@ -57,12 +60,18 @@
           <select id="dg-f-dept"></select>
         </div>
       </div>
+      <div style="margin-top:14px;">
+        {{ accordion_checkboxes("filtre_specialite", specialites_data, [], "", "Type de spectacle", "#6a1b9a", "Cochez un ou plusieurs genres : seules les compagnies qui en proposent restent affichées, avec le détail de leurs spectacles de ce genre.", "#fff", 0, show_counter=False, show_tip=False, show_toggle_buttons=False, enable_solo=False) }}
+        {{ accordion_checkboxes("filtre_specialite", animations_data, [], "", "Type d'animation", "#00897b", "Cochez un ou plusieurs types d'animation pour les retrouver.", "#fff", 0, show_counter=False, show_tip=False, show_toggle_buttons=False, enable_solo=False, section_key="filtre_animations") }}
+      </div>
       <div class="dg-legend"><span id="dg-visibles">{{ compagnies|length }}</span> compagnie(s) affichée(s) · <span id="dg-count">0</span> cochée(s)</div>
       <div class="dg-list">
         {% for c in compagnies %}
-        <label class="dg-cie" data-nom="{{ c.nom }}" data-spectacles="{{ c.spectacles|join(' | ') }}" data-region="{{ c.region }}" data-dept="{{ c.dept }}">
+        <label class="dg-cie" data-nom="{{ c.nom }}" data-spectacles="{{ c.spectacles|join(' | ') }}" data-specialites="{{ c.specialites|join('|') }}" data-region="{{ c.region }}" data-dept="{{ c.dept }}">
           <input type="checkbox" name="compagnie_ids" value="{{ c.id }}">
-          <span>{{ c.nom }}<br><small>{{ c.ville }}{% if c.cp %} ({{ c.cp }}){% endif %}{% if c.region %} · {{ c.region }}{% endif %}<br>{{ c.spectacles|join(' · ') }}</small></span>
+          <span>{{ c.nom }}<br><small>{{ c.ville }}{% if c.cp %} ({{ c.cp }}){% endif %}{% if c.region %} · {{ c.region }}{% endif %}</small>
+            {% for s in c.shows %}<small class="dg-show" data-specs="{{ s.specialites|join('|') }}">{{ s.titre }}</small>{% endfor %}
+          </span>
         </label>
         {% else %}
         <p class="dg-legend">Aucune compagnie avec un spectacle approuvé et un courriel.</p>
@@ -72,8 +81,6 @@
 
     <div class="dg-section">
       <h2>✉️ Demande de devis</h2>
-      <label class="dg-label" for="dg-spectacles">Spectacles demandés</label>
-      <textarea id="dg-spectacles" name="spectacles" required></textarea>
       <label class="dg-label" for="dg-ville">Ville</label>
       <input type="text" id="dg-ville" name="ville" required>
       <label class="dg-label" for="dg-date">Date</label>
@@ -87,6 +94,7 @@
   </form>
 </div>
 
+{{ accordion_checkboxes_js() }}
 <script>
 (function () {
   var DEPARTEMENTS = {{ departements_par_region|tojson }};
@@ -95,9 +103,18 @@
   var fRegion = document.getElementById("dg-f-region");
   var fDept = document.getElementById("dg-f-dept");
   var cartes = Array.prototype.slice.call(document.querySelectorAll(".dg-cie"));
+  var fGenres = Array.prototype.slice.call(document.querySelectorAll('input[name="filtre_specialite"]'));
 
   function norm(s) {
     return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+
+  function genresChoisis() {
+    return fGenres.filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+  }
+
+  function correspond(specs, genres) {
+    return specs.some(function (s) { return genres.indexOf(s) !== -1; });
   }
 
   function remplirDepartements() {
@@ -112,14 +129,21 @@
   function filtrer() {
     var nom = norm(fNom.value), spectacle = norm(fSpectacle.value);
     var region = fRegion.value, dept = fDept.value;
+    var genres = genresChoisis();
     var visibles = 0;
     cartes.forEach(function (carte) {
+      var specsCie = (carte.dataset.specialites || "").split("|");
       var ok = norm(carte.dataset.nom).indexOf(nom) !== -1
         && norm(carte.dataset.spectacles).indexOf(spectacle) !== -1
         && (!region || carte.dataset.region === region)
-        && (!dept || carte.dataset.dept === dept);
+        && (!dept || carte.dataset.dept === dept)
+        && (!genres.length || correspond(specsCie, genres));
       carte.hidden = !ok;
       if (ok) visibles++;
+      carte.querySelectorAll(".dg-show").forEach(function (spectacleCie) {
+        var specs = (spectacleCie.dataset.specs || "").split("|");
+        spectacleCie.hidden = genres.length > 0 && !correspond(specs, genres);
+      });
     });
     document.getElementById("dg-visibles").textContent = visibles;
   }
@@ -136,6 +160,7 @@
   fSpectacle.addEventListener("input", filtrer);
   fRegion.addEventListener("change", function () { remplirDepartements(); filtrer(); });
   fDept.addEventListener("change", filtrer);
+  fGenres.forEach(function (c) { c.addEventListener("change", filtrer); });
   cartes.forEach(function (carte) {
     carte.querySelector('input[name="compagnie_ids"]').addEventListener("change", rafraichir);
   });

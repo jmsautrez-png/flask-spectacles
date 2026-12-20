@@ -10909,24 +10909,28 @@ def admin_demande_selection_supprimer(demande_id):
     return redirect(url_for("admin_demandes_selection"))
 
 def _compagnies_pour_devis():
-    """Compagnies avec un spectacle approuvé et un courriel, avec leurs spectacles et leur région/département pour le moteur de recherche."""
+    """Compagnies avec un spectacle approuvé et un courriel, avec leurs spectacles (et leurs spécialités) et leur région/département pour le moteur de recherche."""
     from utils.geo import dept_to_region
     from utils.matching import _dept_code_from
-    titres = {}
+    shows_par_cie = {}
     for show in Show.query.filter(Show.approved.is_(True), Show.user_id.isnot(None)).order_by(Show.title).all():
-        titres.setdefault(show.user_id, []).append(show.title)
-    cies = User.query.filter(User.id.in_(list(titres))).order_by(User.raison_sociale).all()
+        specs = [s.strip() for s in (show.specialites or "").split(",") if s.strip()]
+        shows_par_cie.setdefault(show.user_id, []).append({"titre": show.title, "specialites": specs})
+    cies = User.query.filter(User.id.in_(list(shows_par_cie))).order_by(User.raison_sociale).all()
     resultat = []
     for cie in cies:
         if cie.is_admin or cie.is_organisateur or not cie.email:
             continue
         dept = _dept_code_from(cie)
+        shows = shows_par_cie[cie.id]
         resultat.append({
             "id": cie.id,
             "nom": cie.raison_sociale or cie.username,
             "ville": cie.ville or "",
             "cp": cie.code_postal or "",
-            "spectacles": titres[cie.id],
+            "spectacles": [s["titre"] for s in shows],
+            "shows": shows,
+            "specialites": sorted({spec for s in shows for spec in s["specialites"]}),
             "dept": dept or "",
             "region": dept_to_region(dept) or "",
         })
@@ -10944,7 +10948,45 @@ def admin_devis_groupe():
         compagnies=_compagnies_pour_devis(),
         regions=region_choices(),
         departements_par_region=departements_par_region(),
+        specialites_data=SPECIALITES,
+        animations_data=ANIMATIONS,
     )
+
+def _html_fiches_promo(fiches):
+    return "".join(
+        f'<li style="margin:4px 0;"><a href="{url}" style="color:#1b5e20;font-weight:600;">{html.escape(titre)}</a></li>'
+        for titre, url in fiches
+    )
+
+def _recap_devis_groupe_admin(destinataires, ville, date_evt, message, contactees, echecs):
+    """Récapitulatif unique à l'administrateur : compagnies contactées avec leurs fiches promo, et échecs."""
+    lignes = "".join(
+        f'<li style="margin:8px 0;"><strong>{html.escape(nom)}</strong><ul style="margin:4px 0 0 0;">{_html_fiches_promo(fiches)}</ul></li>'
+        for nom, fiches in contactees
+    )
+    bloc_echecs = (
+        f'<p style="color:#b26a00;">Non envoyé à : {html.escape(", ".join(echecs))}</p>' if echecs else ""
+    )
+    body_html = f"""<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"><title>Récapitulatif devis groupé</title></head>
+<body style="font-family:Arial,sans-serif; color:#333; max-width:600px; margin:0 auto;">
+  <h2 style="color:#1b5e20;">Récapitulatif de la demande de devis groupé</h2>
+  <table style="width:100%; border-collapse:collapse;">
+    <tr><td style="padding:6px 0; color:#666;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
+    <tr><td style="padding:6px 0; color:#666;">Date</td><td style="padding:6px 0;">{html.escape(date_evt)}</td></tr>
+  </table>
+  <div style="background:#f9f9f9; padding:12px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap; margin-top:10px;">{html.escape(message)}</div>
+  <h3 style="margin:18px 0 6px 0;">Compagnies contactées ({len(contactees)})</h3>
+  <ul style="padding-left:18px; margin:0;">{lignes}</ul>
+  {bloc_echecs}
+</body></html>"""
+    msg = MailMessage(
+        subject=f"[RECAP] Devis groupé — {len(contactees)} compagnie(s) — {ville} — {date_evt}",
+        recipients=destinataires,
+    )
+    msg.html = body_html
+    current_app.mail.send(msg)
 
 @app.route("/admin/devis-groupe/envoyer", methods=["POST"])
 @login_required
@@ -10953,26 +10995,36 @@ def admin_devis_groupe_envoyer():
     """Un courriel par compagnie cochée, signé par l'administrateur. Les réponses vont à l'administrateur.
     Une compagnie ne voit ni les autres destinataires ni le client final."""
     ids = {int(x) for x in request.form.getlist("compagnie_ids") if x.isdigit()}
-    spectacles = request.form.get("spectacles", "").strip()
     ville = request.form.get("ville", "").strip()
     date_evt = request.form.get("date", "").strip()
     message = request.form.get("message", "").strip()
     signature = request.form.get("signature", "").strip()
-    if not ids or not all([spectacles, ville, date_evt, message, signature]):
-        flash("Cochez au moins une compagnie et renseignez les spectacles, la ville, la date, le message et la signature.", "danger")
+    if not ids or not all([ville, date_evt, message, signature]):
+        flash("Cochez au moins une compagnie et renseignez la ville, la date, le message et la signature.", "danger")
         return redirect(url_for("admin_devis_groupe"))
     if not getattr(current_app, "mail", None):
         flash("L'envoi des courriels n'est pas disponible pour le moment.", "danger")
         return redirect(url_for("admin_devis_groupe"))
 
     admin_addr = current_app.config.get("MAIL_DEFAULT_SENDER") or current_app.config.get("MAIL_USERNAME")
+    admin_user = current_user()
+    destinataires_recap = list(dict.fromkeys(d for d in [admin_addr, admin_user.email if admin_user else None] if d))
+    fiches_par_cie = {}
+    for show in Show.query.filter(Show.approved.is_(True), Show.user_id.in_(ids)).order_by(Show.title).all():
+        fiches_par_cie.setdefault(show.user_id, []).append(
+            (show.title, url_for("show_detail_seo", slug=show_slug(show), _external=True))
+        )
     envoyes = 0
     echecs = []
+    contactees = []
     for cie in User.query.filter(User.id.in_(ids)).all():
         nom_cie = cie.raison_sociale or cie.username
-        if cie.is_admin or cie.is_organisateur or not cie.email:
+        fiches = fiches_par_cie.get(cie.id, [])
+        if cie.is_admin or cie.is_organisateur or not cie.email or not fiches:
             echecs.append(nom_cie)
             continue
+        promo_html = f"""<p style="margin-top:20px;"><strong>Dossier promo</strong> : retrouvez vos spectacles sur notre plateforme (photos, description, vidéo).</p>
+    <ul style="padding-left:18px; margin:6px 0 0 0;">{_html_fiches_promo(fiches)}</ul>"""
         body_html = f"""<!DOCTYPE html>
 <html lang="fr">
 <head><meta charset="UTF-8"><title>Demande de devis</title></head>
@@ -10982,13 +11034,13 @@ def admin_devis_groupe_envoyer():
   </div>
   <div style="background:#f9f9f9; padding:24px; border-radius:0 0 8px 8px; border:1px solid #e0e0e0;">
     <p>Bonjour {html.escape(nom_cie)},</p>
-    <p>Nous souhaitons obtenir un devis pour les spectacles suivants :</p>
+    <p>Nous souhaitons obtenir un devis pour vos spectacles.</p>
     <table style="width:100%; border-collapse:collapse;">
-      <tr><td style="padding:6px 0; color:#666; width:120px; vertical-align:top;">Spectacles</td><td style="padding:6px 0; font-weight:600; white-space:pre-wrap;">{html.escape(spectacles)}</td></tr>
-      <tr><td style="padding:6px 0; color:#666;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
+      <tr><td style="padding:6px 0; color:#666; width:120px; vertical-align:top;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
       <tr><td style="padding:6px 0; color:#666;">Date</td><td style="padding:6px 0;">{html.escape(date_evt)}</td></tr>
     </table>
     <div style="background:#fff; padding:14px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap; margin-top:12px;">{html.escape(message)}</div>
+    {promo_html}
     <p style="margin-top:20px;">Merci de répondre directement à ce courriel.</p>
     <p>{html.escape(signature)}</p>
   </div>
@@ -11002,12 +11054,19 @@ def admin_devis_groupe_envoyer():
             msg.html = body_html
             current_app.mail.send(msg)
             envoyes += 1
+            contactees.append((nom_cie, fiches))
         except Exception as e:
             current_app.logger.error(f"[DEVIS] Envoi impossible à {cie.email} : {e}")
             echecs.append(nom_cie)
 
+    if envoyes and destinataires_recap:
+        try:
+            _recap_devis_groupe_admin(destinataires_recap, ville, date_evt, message, contactees, echecs)
+        except Exception as e:
+            current_app.logger.error(f"[DEVIS] Récapitulatif admin non envoyé : {e}")
+
     if envoyes:
-        flash(f"✅ Demande de devis envoyée à {envoyes} compagnie(s).", "success")
+        flash(f"✅ Demande de devis envoyée à {envoyes} compagnie(s). Récapitulatif envoyé à l'administrateur.", "success")
     if echecs:
         flash("Non envoyée à : " + ", ".join(echecs), "warning")
     return redirect(url_for("admin_devis_groupe"))
