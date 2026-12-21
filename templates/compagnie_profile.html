@@ -121,7 +121,7 @@
       <strong>{{ cie_name }}</strong> est une compagnie{% if cie.region %} basée en <strong>{{ cie.region }}</strong>{% endif %}
       qui propose <strong>{{ nb_shows }} spectacle{{ 's' if nb_shows > 1 else '' }}</strong> pour vos événements :
       mariages, festivals, écoles, arbres de Noël, animations d'entreprise, fêtes de village.
-      Consultez ci-dessous l'ensemble de ses créations et contactez directement l'artiste pour votre projet.
+      Consultez ci-dessous l'ensemble de ses créations et <a href="{{ url_for('demande_devis', show_id=shows[0].id) }}" style="color:#1976d2; font-weight:600;">faites une demande de devis</a> pour votre projet.
     </p>
 
     {% if not MASQUER_COORDONNEES_DIRECTES and (cie.site_internet or cie.email or cie.telephone) %}
