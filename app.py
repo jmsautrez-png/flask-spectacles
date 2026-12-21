@@ -11120,6 +11120,7 @@ def _html_selection_client(message, signature, payload):
       <h2 style="margin:24px 0 4px 0;color:#75451f;font-size:20px;">Votre sélection</h2>
       <p style="margin:0;color:#8a6d55;font-size:14px;">{len(payload)} compagnie(s)</p>
       {liste}
+      <p style="margin:12px 0 0 0;color:#8a6d55;font-size:14px;font-style:italic;">Pour une demande groupée, appuyez sur « Voir la fiche », sélectionnez le spectacle, puis allez dans l'onglet « Ma sélection » de la page Catalogue.</p>
       <p style="margin:20px 0 0 0;text-align:center;color:#75451f;font-weight:bold;">Merci de votre attention.</p>
       <p style="margin:12px 0 0 0;">{html.escape(signature)}</p>
     </div>
