@@ -11,9 +11,11 @@
   .dg-section h2 { color: #ffc107; font-size: 1.1rem; margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.1); }
   .dg-filtres { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
   .dg-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; max-height: 420px; overflow-y: auto; margin-top: 14px; }
-  .dg-cie { display: flex; gap: 8px; align-items: flex-start; background: rgba(0,0,0,0.2); padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .dg-cie { background: rgba(0,0,0,0.2); padding: 8px 10px; border-radius: 8px; }
   .dg-cie[hidden] { display: none; }
-  .dg-show { display: block; }
+  .dg-cie-tete { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+  .dg-shows { margin-top: 6px; padding: 6px 0 0 24px; border-top: 1px solid rgba(255,255,255,0.1); }
+  .dg-show { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; font-size: 0.85rem; margin-top: 4px; }
   .dg-show[hidden] { display: none; }
   .dg-cie small { color: rgba(255,255,255,0.6); }
   .dg-label { display: block; color: rgba(255,255,255,0.7); font-size: 0.85rem; margin: 12px 0 4px; }
@@ -69,12 +71,20 @@
       <div class="dg-legend"><span id="dg-visibles">{{ compagnies|length }}</span> compagnie(s) affichée(s) · <span id="dg-count">0</span> cochée(s)</div>
       <div class="dg-list">
         {% for c in compagnies %}
-        <label class="dg-cie" data-nom="{{ c.nom }}" data-spectacles="{{ c.spectacles|join(' | ') }}" data-specialites="{{ c.specialites|join('|') }}" data-region="{{ c.region }}" data-dept="{{ c.dept }}">
-          <input type="checkbox" name="compagnie_ids" value="{{ c.id }}">
-          <span>{{ c.nom }}<br><small>{{ c.ville }}{% if c.cp %} ({{ c.cp }}){% endif %}{% if c.region %} · {{ c.region }}{% endif %}</small>
-            {% for s in c.shows %}<small class="dg-show" data-specs="{{ s.specialites|join('|') }}">{{ s.titre }}</small>{% endfor %}
-          </span>
-        </label>
+        <div class="dg-cie" data-nom="{{ c.nom }}" data-spectacles="{{ c.spectacles|join(' | ') }}" data-specialites="{{ c.specialites|join('|') }}" data-region="{{ c.region }}" data-dept="{{ c.dept }}">
+          <label class="dg-cie-tete">
+            <input type="checkbox" name="compagnie_ids" value="{{ c.id }}">
+            <span>{{ c.nom }}<br><small>{{ c.ville }}{% if c.cp %} ({{ c.cp }}){% endif %}{% if c.region %} · {{ c.region }}{% endif %}</small></span>
+          </label>
+          <div class="dg-shows">
+            {% for s in c.shows %}
+            <label class="dg-show" data-specs="{{ s.specialites|join('|') }}">
+              <input type="checkbox" name="show_ids" value="{{ s.id }}">
+              <span>{{ s.titre }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
         {% else %}
         <p class="dg-legend">Aucune compagnie avec un spectacle approuvé et un courriel.</p>
         {% endfor %}

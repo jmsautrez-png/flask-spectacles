@@ -529,11 +529,12 @@ class TestDevisGroupeAdmin:
         return cie
 
     def test_un_courriel_par_compagnie_cochee_avec_reponse_vers_admin(self, app, admin_client, db):
+        from models.models import Show
         cochee = self._compagnie("cie-a", "Cie A", "a@example.test")
         self._compagnie("cie-b", "Cie B", "b@example.test")
 
         with app.mail.record_messages() as outbox:
-            resp = admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "compagnie_ids": [str(cochee.id)]})
+            resp = admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "compagnie_ids": [str(cochee.id)], "show_ids": [str(Show.query.filter_by(user_id=cochee.id).first().id)]})
 
         assert resp.status_code == 302
         cie_mails = [m for m in outbox if m.recipients == ["a@example.test"]]
@@ -547,10 +548,11 @@ class TestDevisGroupeAdmin:
         assert len(outbox) == 2
 
     def test_recapitulatif_envoye_a_ladministrateur(self, app, admin_client, db):
+        from models.models import Show
         cochee = self._compagnie("cie-r", "Cie R", "r@example.test")
 
         with app.mail.record_messages() as outbox:
-            admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "compagnie_ids": [str(cochee.id)]})
+            admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "compagnie_ids": [str(cochee.id)], "show_ids": [str(Show.query.filter_by(user_id=cochee.id).first().id)]})
 
         recap = next(m for m in outbox if m.subject.startswith("[RECAP]"))
         assert app.config.get("MAIL_DEFAULT_SENDER") in recap.recipients
@@ -558,12 +560,29 @@ class TestDevisGroupeAdmin:
         assert "Cie R" in recap.html
         assert "Show cie-r" in recap.html
 
+    def test_seuls_les_spectacles_coches_partent_au_devis(self, app, admin_client, db):
+        from models import db as database
+        from models.models import Show
+        cie = self._compagnie("cie-y", "Cie Y", "y@example.test")
+        coche = Show.query.filter_by(user_id=cie.id).first()
+        non_coche = Show(title="Show Y non coché", user=cie, approved=True)
+        database.session.add(non_coche)
+        database.session.commit()
+
+        with app.mail.record_messages() as outbox:
+            admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)], "show_ids": [str(coche.id)]})
+
+        html = next(m for m in outbox if m.recipients == ["y@example.test"]).html
+        assert "/spectacle/" in html and "Show cie-y" in html
+        assert "Show Y non coché" not in html
+
     def test_refuse_sans_compagnie_ou_sans_message(self, app, admin_client, db):
+        from models.models import Show
         cie = self._compagnie("cie-c", "Cie C", "c@example.test")
 
         with app.mail.record_messages() as outbox:
             admin_client.post("/admin/devis-groupe/envoyer", data=self.FORM)
-            admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "message": "", "compagnie_ids": [str(cie.id)]})
+            admin_client.post("/admin/devis-groupe/envoyer", data={**self.FORM, "message": "", "compagnie_ids": [str(cie.id)], "show_ids": [str(Show.query.filter_by(user_id=cie.id).first().id)]})
 
         assert outbox == []
 
@@ -607,23 +626,51 @@ class TestSelectionClient:
         show = Show.query.filter_by(user_id=cie.id).first()
 
         with app.mail.record_messages() as outbox:
-            resp = admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)]})
+            resp = admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)], "show_ids": [str(show.id)]})
 
         assert resp.status_code == 302
         client_mails = [m for m in outbox if m.recipients == ["client@example.test"]]
         assert len(client_mails) == 1
         assert client_mails[0].reply_to == app.config.get("MAIL_DEFAULT_SENDER")
-        assert f"/demande-devis/{show.id}" in client_mails[0].html
+        assert "Voir la fiche" in client_mails[0].html
+        assert "Demander un devis" not in client_mails[0].html
         assert "Cie S" in client_mails[0].html
         assert "Voici notre sélection." in client_mails[0].html
         assert all("s@example.test" not in m.recipients for m in outbox)
 
-    def test_copie_et_archive_pour_ladministrateur(self, app, admin_client, db):
-        from models.models import SelectionClient
-        cie = TestDevisGroupeAdmin._compagnie("cie-t", "Cie T", "t@example.test")
+    def test_seuls_les_spectacles_coches_sont_envoyes(self, app, admin_client, db):
+        from models import db as database
+        from models.models import Show, User
+        cie = TestDevisGroupeAdmin._compagnie("cie-w", "Cie W", "w@example.test")
+        coche = Show.query.filter_by(user_id=cie.id).first()
+        non_coche = Show(title="Show non coché", user=cie, approved=True)
+        database.session.add(non_coche)
+        database.session.commit()
 
         with app.mail.record_messages() as outbox:
-            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)]})
+            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)], "show_ids": [str(coche.id)]})
+
+        html = next(m for m in outbox if m.recipients == ["client@example.test"]).html
+        assert "Show cie-w" in html and "Voir la fiche" in html
+        assert "Show non coché" not in html
+        assert "Demander un devis" not in html
+
+    def test_refuse_si_aucun_spectacle_coche(self, app, admin_client, db):
+        cie = TestDevisGroupeAdmin._compagnie("cie-x", "Cie X", "x@example.test")
+
+        with app.mail.record_messages() as outbox:
+            resp = admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)]})
+
+        assert resp.status_code == 302
+        assert outbox == []
+
+    def test_copie_et_archive_pour_ladministrateur(self, app, admin_client, db):
+        from models.models import SelectionClient, Show
+        cie = TestDevisGroupeAdmin._compagnie("cie-t", "Cie T", "t@example.test")
+        show = Show.query.filter_by(user_id=cie.id).first()
+
+        with app.mail.record_messages() as outbox:
+            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)], "show_ids": [str(show.id)]})
 
         copie = next(m for m in outbox if m.subject.startswith("[COPIE]"))
         assert app.config.get("MAIL_DEFAULT_SENDER") in copie.recipients
@@ -632,11 +679,13 @@ class TestSelectionClient:
         assert archive.nb_compagnies == 1
 
     def test_refuse_sans_message_ni_courriel_client_valide(self, app, admin_client, db):
+        from models.models import Show
         cie = TestDevisGroupeAdmin._compagnie("cie-u", "Cie U", "u@example.test")
+        show = Show.query.filter_by(user_id=cie.id).first()
 
         with app.mail.record_messages() as outbox:
-            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "message": "", "compagnie_ids": [str(cie.id)]})
-            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "email_client": "pas-un-courriel", "compagnie_ids": [str(cie.id)]})
+            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "message": "", "compagnie_ids": [str(cie.id)], "show_ids": [str(show.id)]})
+            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "email_client": "pas-un-courriel", "compagnie_ids": [str(cie.id)], "show_ids": [str(show.id)]})
 
         assert outbox == []
 

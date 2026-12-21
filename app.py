@@ -10915,7 +10915,7 @@ def _compagnies_pour_devis():
     shows_par_cie = {}
     for show in Show.query.filter(Show.approved.is_(True), Show.user_id.isnot(None)).order_by(Show.title).all():
         specs = [s.strip() for s in (show.specialites or "").split(",") if s.strip()]
-        shows_par_cie.setdefault(show.user_id, []).append({"titre": show.title, "specialites": specs})
+        shows_par_cie.setdefault(show.user_id, []).append({"id": show.id, "titre": show.title, "specialites": specs})
     cies = User.query.filter(User.id.in_(list(shows_par_cie))).order_by(User.raison_sociale).all()
     resultat = []
     for cie in cies:
@@ -10995,12 +10995,13 @@ def admin_devis_groupe_envoyer():
     """Un courriel par compagnie cochée, signé par l'administrateur. Les réponses vont à l'administrateur.
     Une compagnie ne voit ni les autres destinataires ni le client final."""
     ids = {int(x) for x in request.form.getlist("compagnie_ids") if x.isdigit()}
+    show_ids = {int(x) for x in request.form.getlist("show_ids") if x.isdigit()}
     ville = request.form.get("ville", "").strip()
     date_evt = request.form.get("date", "").strip()
     message = request.form.get("message", "").strip()
     signature = request.form.get("signature", "").strip()
-    if not ids or not all([ville, date_evt, message, signature]):
-        flash("Cochez au moins une compagnie et renseignez la ville, la date, le message et la signature.", "danger")
+    if not ids or not show_ids or not all([ville, date_evt, message, signature]):
+        flash("Cochez au moins une compagnie et au moins un de ses spectacles, puis renseignez la ville, la date, le message et la signature.", "danger")
         return redirect(url_for("admin_devis_groupe"))
     if not getattr(current_app, "mail", None):
         flash("L'envoi des courriels n'est pas disponible pour le moment.", "danger")
@@ -11010,7 +11011,7 @@ def admin_devis_groupe_envoyer():
     admin_user = current_user()
     destinataires_recap = list(dict.fromkeys(d for d in [admin_addr, admin_user.email if admin_user else None] if d))
     fiches_par_cie = {}
-    for show in Show.query.filter(Show.approved.is_(True), Show.user_id.in_(ids)).order_by(Show.title).all():
+    for show in Show.query.filter(Show.approved.is_(True), Show.user_id.in_(ids), Show.id.in_(show_ids)).order_by(Show.title).all():
         fiches_par_cie.setdefault(show.user_id, []).append(
             (show.title, url_for("show_detail_seo", slug=show_slug(show), _external=True))
         )
@@ -11071,14 +11072,13 @@ def admin_devis_groupe_envoyer():
         flash("Non envoyée à : " + ", ".join(echecs), "warning")
     return redirect(url_for("admin_devis_groupe"))
 
-def _selection_client_payload(ids):
-    """Compagnies cochées (spectacle approuvé et courriel) : leurs spectacles, avec fiche et page de demande de devis."""
+def _selection_client_payload(ids, show_ids):
+    """Compagnies cochées : seuls les spectacles cochés (approuvés, avec fiche et page de demande de devis)."""
     shows_par_cie = {}
-    for show in Show.query.filter(Show.approved.is_(True), Show.user_id.in_(ids)).order_by(Show.title).all():
+    for show in Show.query.filter(Show.approved.is_(True), Show.user_id.in_(ids), Show.id.in_(show_ids)).order_by(Show.title).all():
         shows_par_cie.setdefault(show.user_id, []).append({
             "titre": show.title,
             "fiche": url_for("show_detail_seo", slug=show_slug(show), _external=True),
-            "devis": url_for("demande_devis", show_id=show.id, _external=True),
         })
     payload = []
     for cie in User.query.filter(User.id.in_(ids)).order_by(User.raison_sociale).all():
@@ -11095,7 +11095,6 @@ def _html_selection_client(message, signature, payload):
         spectacles = "".join(
             '<div style="padding:8px 0;border-top:1px solid #f0d7b0;">'
             f'<div style="font-weight:bold;color:#483624;">{html.escape(s["titre"])}</div>'
-            f'<a href="{s["devis"]}" style="display:inline-block;margin:6px 8px 0 0;background:#75451f;color:#fff;padding:8px 14px;text-decoration:none;border-radius:8px;font-weight:bold;font-size:14px;">Demander un devis</a>'
             f'<a href="{s["fiche"]}" style="display:inline-block;margin-top:6px;color:#75451f;font-weight:bold;font-size:14px;">Voir la fiche</a>'
             '</div>'
             for s in cie["shows"]
@@ -11154,17 +11153,18 @@ def admin_selection_client_envoyer():
     Les compagnies ne reçoivent aucun courriel."""
     from models.models import SelectionClient
     ids = {int(x) for x in request.form.getlist("compagnie_ids") if x.isdigit()}
+    show_ids = {int(x) for x in request.form.getlist("show_ids") if x.isdigit()}
     nom_client = request.form.get("nom_client", "").strip()
     email_client = request.form.get("email_client", "").strip()
     message = request.form.get("message", "").strip()
     signature = request.form.get("signature", "").strip()
-    if not ids or not all([nom_client, message, signature]) or not re.match(r"^[^@\s]+@[^@\s]+$", email_client):
-        flash("Cochez au moins une compagnie et renseignez le nom et le courriel du client, le message et la signature.", "danger")
+    if not ids or not show_ids or not all([nom_client, message, signature]) or not re.match(r"^[^@\s]+@[^@\s]+$", email_client):
+        flash("Cochez au moins une compagnie et au moins un de ses spectacles, puis renseignez le nom et le courriel du client, le message et la signature.", "danger")
         return redirect(url_for("admin_selection_client"))
     if not getattr(current_app, "mail", None):
         flash("L'envoi des courriels n'est pas disponible pour le moment.", "danger")
         return redirect(url_for("admin_selection_client"))
-    payload = _selection_client_payload(ids)
+    payload = _selection_client_payload(ids, show_ids)
     if not payload:
         flash("Aucune compagnie cochée n'a de spectacle approuvé et de courriel.", "danger")
         return redirect(url_for("admin_selection_client"))
