@@ -239,6 +239,10 @@ ANIMATIONS = {
         "Close-up",
         "Ventriloque",
         "Conteur / conteuse",
+        "DJ animation",
+        "Musicien",
+        "Interprète solo",
+        "Boum enfant",
         "Spectacle ou animation petit budget",
     ],
     # Public seniors : budgets bas, artistes de proximité (accordéon, tour de chant, petits groupes…)

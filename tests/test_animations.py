@@ -130,7 +130,7 @@ def test_sector_sizes_and_folder_names():
     assert "Spectacles" not in SPECIALITES
     assert len(SPECIALITES["Spectacles divers"]) == 47
     assert len(flat(SPECIALITES)) == 133
-    assert len(flat(ANIMATIONS)) == 27
+    assert len(flat(ANIMATIONS)) == 31
     assert len(ANIMATIONS) == 7
 
 
@@ -228,7 +228,7 @@ def test_publish_form_offers_both_accordions_with_each_name_once(logged_in_clien
     page = Page(logged_in_client.get("/submit").get_data(as_text=True))
     values = page.values("specialites")
     assert page.sections.count("specialites") == 1 and page.sections.count("animations") == 1
-    assert len(values) == len(set(values)) == 160
+    assert len(values) == len(set(values)) == 164
     assert set(MOVED + NEW_SENIORS) <= set(values)
     assert PETIT_BUDGET in values
 
