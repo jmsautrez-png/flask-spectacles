@@ -595,6 +595,59 @@ class TestDevisGroupeAdmin:
         assert 'name="filtre_specialite" value="Concert"' in html
 
 
+class TestSelectionClient:
+    """Sélection client : un courriel au client avec ses liens de demande de devis, les compagnies ne reçoivent rien."""
+
+    FORM = {"nom_client": "Mairie de Mende", "email_client": "client@example.test",
+            "message": "Voici notre sélection.", "signature": "Laureline"}
+
+    def test_un_courriel_au_client_avec_liens_de_demande_de_devis(self, app, admin_client, db):
+        from models.models import Show
+        cie = TestDevisGroupeAdmin._compagnie("cie-s", "Cie S", "s@example.test")
+        show = Show.query.filter_by(user_id=cie.id).first()
+
+        with app.mail.record_messages() as outbox:
+            resp = admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)]})
+
+        assert resp.status_code == 302
+        client_mails = [m for m in outbox if m.recipients == ["client@example.test"]]
+        assert len(client_mails) == 1
+        assert client_mails[0].reply_to == app.config.get("MAIL_DEFAULT_SENDER")
+        assert f"/demande-devis/{show.id}" in client_mails[0].html
+        assert "Cie S" in client_mails[0].html
+        assert "Voici notre sélection." in client_mails[0].html
+        assert all("s@example.test" not in m.recipients for m in outbox)
+
+    def test_copie_et_archive_pour_ladministrateur(self, app, admin_client, db):
+        from models.models import SelectionClient
+        cie = TestDevisGroupeAdmin._compagnie("cie-t", "Cie T", "t@example.test")
+
+        with app.mail.record_messages() as outbox:
+            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "compagnie_ids": [str(cie.id)]})
+
+        copie = next(m for m in outbox if m.subject.startswith("[COPIE]"))
+        assert app.config.get("MAIL_DEFAULT_SENDER") in copie.recipients
+        assert "client@example.test" in copie.subject
+        archive = SelectionClient.query.filter_by(email_client="client@example.test").one()
+        assert archive.nb_compagnies == 1
+
+    def test_refuse_sans_message_ni_courriel_client_valide(self, app, admin_client, db):
+        cie = TestDevisGroupeAdmin._compagnie("cie-u", "Cie U", "u@example.test")
+
+        with app.mail.record_messages() as outbox:
+            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "message": "", "compagnie_ids": [str(cie.id)]})
+            admin_client.post("/admin/selection-client/envoyer", data={**self.FORM, "email_client": "pas-un-courriel", "compagnie_ids": [str(cie.id)]})
+
+        assert outbox == []
+
+    def test_page_liste_les_compagnies_avec_message_pre_rempli(self, admin_client, db):
+        TestDevisGroupeAdmin._compagnie("cie-v", "Cie V", "v@example.test")
+
+        html = admin_client.get("/admin/selection-client").get_data(as_text=True)
+        assert "Cie V" in html
+        assert "Notre admin vous répondra d'ici 2 jours." in html
+
+
 class TestEvenementsPage:
     """Tests for the evenements page."""
 

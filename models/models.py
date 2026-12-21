@@ -367,6 +367,23 @@ class DemandeSelection(db.Model):
         return len(json.loads(self.spectacles_json or "[]"))
 
 
+# Sélection de compagnies envoyée par l'administrateur à un client (archive)
+class SelectionClient(db.Model):
+    __tablename__ = "selection_client"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    nom_client = db.Column(db.String(150), nullable=False)
+    email_client = db.Column(db.String(255), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    signature = db.Column(db.String(150), nullable=False)
+    compagnies_json = db.Column(db.Text, nullable=False, default="[]")  # [{nom, ville, shows: [{titre, fiche, devis}]}]
+
+    @property
+    def nb_compagnies(self):
+        return len(json.loads(self.compagnies_json or "[]"))
+
+
 # Modèle pour le compteur de visites de la page d'accueil
 class PageVisit(db.Model):
     __tablename__ = "page_visit"

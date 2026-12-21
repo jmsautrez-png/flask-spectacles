@@ -11071,6 +11071,132 @@ def admin_devis_groupe_envoyer():
         flash("Non envoyée à : " + ", ".join(echecs), "warning")
     return redirect(url_for("admin_devis_groupe"))
 
+def _selection_client_payload(ids):
+    """Compagnies cochées (spectacle approuvé et courriel) : leurs spectacles, avec fiche et page de demande de devis."""
+    shows_par_cie = {}
+    for show in Show.query.filter(Show.approved.is_(True), Show.user_id.in_(ids)).order_by(Show.title).all():
+        shows_par_cie.setdefault(show.user_id, []).append({
+            "titre": show.title,
+            "fiche": url_for("show_detail_seo", slug=show_slug(show), _external=True),
+            "devis": url_for("demande_devis", show_id=show.id, _external=True),
+        })
+    payload = []
+    for cie in User.query.filter(User.id.in_(ids)).order_by(User.raison_sociale).all():
+        shows = shows_par_cie.get(cie.id, [])
+        if cie.is_admin or cie.is_organisateur or not cie.email or not shows:
+            continue
+        payload.append({"nom": cie.raison_sociale or cie.username, "ville": cie.ville or "", "shows": shows})
+    return payload
+
+def _html_selection_client(message, signature, payload):
+    """Courriel au client : son message, puis chaque compagnie avec ses spectacles et leurs liens."""
+    blocs = []
+    for cie in payload:
+        lignes = "".join(
+            f'<li style="margin:4px 0;">{html.escape(s["titre"])} : '
+            f'<a href="{s["devis"]}" style="color:#1b5e20;font-weight:600;">Demander un devis</a> · '
+            f'<a href="{s["fiche"]}" style="color:#1b5e20;">Voir la fiche</a></li>'
+            for s in cie["shows"]
+        )
+        lieu = f' <span style="color:#666;">({html.escape(cie["ville"])})</span>' if cie["ville"] else ""
+        blocs.append(f'<li style="margin:10px 0;"><strong>{html.escape(cie["nom"])}</strong>{lieu}<ul style="margin:4px 0 0 0;">{lignes}</ul></li>')
+    liste = "".join(blocs)
+    return f"""<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"><title>Sélection de compagnies</title></head>
+<body style="font-family:Arial,sans-serif; color:#333; max-width:600px; margin:0 auto;">
+  <div style="background:linear-gradient(135deg,#1b5e20,#2e7d32); padding:20px; text-align:center; border-radius:8px 8px 0 0;">
+    <h2 style="color:#fff; margin:0;">Sélection de compagnies</h2>
+  </div>
+  <div style="background:#f9f9f9; padding:24px; border-radius:0 0 8px 8px; border:1px solid #e0e0e0;">
+    <div style="background:#fff; padding:14px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap;">{html.escape(message)}</div>
+    <h3 style="margin:20px 0 6px 0;">Sélection ({len(payload)} compagnie(s))</h3>
+    <ul style="padding-left:18px; margin:0;">{liste}</ul>
+    <p style="margin-top:20px;">Merci de répondre directement à ce courriel.</p>
+    <p>{html.escape(signature)}</p>
+  </div>
+</body></html>"""
+
+@app.route("/admin/selection-client")
+@login_required
+@admin_required
+def admin_selection_client():
+    """Copie du moteur de recherche : l'administrateur sélectionne des compagnies pour un client, en son nom."""
+    from models.models import SelectionClient
+    from utils.geo import departements_par_region, region_choices
+    return render_template(
+        "admin_selection_client.html",
+        user=current_user(),
+        compagnies=_compagnies_pour_devis(),
+        regions=region_choices(),
+        departements_par_region=departements_par_region(),
+        specialites_data=SPECIALITES,
+        animations_data=ANIMATIONS,
+        selections=SelectionClient.query.order_by(SelectionClient.created_at.desc()).limit(20).all(),
+    )
+
+@app.route("/admin/selection-client/envoyer", methods=["POST"])
+@login_required
+@admin_required
+def admin_selection_client_envoyer():
+    """Un seul courriel au client avec les compagnies cochées, réponses vers l'administrateur, copie à l'administrateur et archive.
+    Les compagnies ne reçoivent aucun courriel."""
+    from models.models import SelectionClient
+    ids = {int(x) for x in request.form.getlist("compagnie_ids") if x.isdigit()}
+    nom_client = request.form.get("nom_client", "").strip()
+    email_client = request.form.get("email_client", "").strip()
+    message = request.form.get("message", "").strip()
+    signature = request.form.get("signature", "").strip()
+    if not ids or not all([nom_client, message, signature]) or not re.match(r"^[^@\s]+@[^@\s]+$", email_client):
+        flash("Cochez au moins une compagnie et renseignez le nom et le courriel du client, le message et la signature.", "danger")
+        return redirect(url_for("admin_selection_client"))
+    if not getattr(current_app, "mail", None):
+        flash("L'envoi des courriels n'est pas disponible pour le moment.", "danger")
+        return redirect(url_for("admin_selection_client"))
+    payload = _selection_client_payload(ids)
+    if not payload:
+        flash("Aucune compagnie cochée n'a de spectacle approuvé et de courriel.", "danger")
+        return redirect(url_for("admin_selection_client"))
+
+    admin_addr = current_app.config.get("MAIL_DEFAULT_SENDER") or current_app.config.get("MAIL_USERNAME")
+    admin_user = current_user()
+    destinataires_admin = list(dict.fromkeys(d for d in [admin_addr, admin_user.email if admin_user else None] if d))
+    body_html = _html_selection_client(message, signature, payload)
+    try:
+        msg = MailMessage(
+            subject="Sélection de compagnies pour votre projet",
+            recipients=[email_client],
+            reply_to=admin_addr,
+        )
+        msg.html = body_html
+        current_app.mail.send(msg)
+    except Exception as e:
+        current_app.logger.error(f"[SELECTION] Envoi impossible à {email_client} : {e}")
+        flash("Le courriel n'a pas pu être envoyé au client. Aucune sélection archivée.", "danger")
+        return redirect(url_for("admin_selection_client"))
+
+    if destinataires_admin:
+        try:
+            copie = MailMessage(
+                subject=f"[COPIE] Sélection envoyée à {nom_client} ({email_client})",
+                recipients=destinataires_admin,
+            )
+            copie.html = body_html
+            current_app.mail.send(copie)
+        except Exception as e:
+            current_app.logger.error(f"[SELECTION] Copie administrateur non envoyée : {e}")
+
+    db.session.add(SelectionClient(
+        nom_client=nom_client,
+        email_client=email_client,
+        message=message,
+        signature=signature,
+        compagnies_json=json.dumps(payload, ensure_ascii=False),
+    ))
+    db.session.commit()
+    flash(f"✅ Sélection envoyée à {email_client} ({len(payload)} compagnie(s)). Copie envoyée à l'administrateur.", "success")
+    return redirect(url_for("admin_selection_client"))
+
 @app.route("/admin/adhesions")
 @login_required
 @admin_required
