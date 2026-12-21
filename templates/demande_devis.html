@@ -12,13 +12,13 @@
     <p style="margin:0 0 4px 0; font-size:0.78rem; color:#888; text-transform:uppercase; letter-spacing:0.06em;">Spectacle concerné</p>
     <h2 style="margin:0 0 6px 0; font-size:1.3rem; color:#1b5e20;">{{ show.title }}</h2>
     {% if show.raison_sociale %}
-    <p style="margin:0 0 4px 0; color:#444; font-size:0.95rem;">🎭 {{ show.raison_sociale }}</p>
+    <p style="margin:0 0 4px 0; color:#444; font-size:0.95rem;">{{ show.raison_sociale }}</p>
     {% endif %}
     {% if show.category %}
     <p style="margin:0 0 4px 0; color:#666; font-size:0.88rem;">{{ show.category }}</p>
     {% endif %}
     {% if show.region %}
-    <p style="margin:0; color:#666; font-size:0.88rem;">📍 {{ show.region }}</p>
+    <p style="margin:0; color:#666; font-size:0.88rem;">{{ show.region }}</p>
     {% endif %}
   </div>
 
