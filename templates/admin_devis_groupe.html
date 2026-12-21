@@ -133,16 +133,17 @@
     var visibles = 0;
     cartes.forEach(function (carte) {
       var specsCie = (carte.dataset.specialites || "").split("|");
-      var ok = norm(carte.dataset.nom).indexOf(nom) !== -1
+      var coche = carte.querySelector('input[name="compagnie_ids"]').checked;
+      var ok = coche || (norm(carte.dataset.nom).indexOf(nom) !== -1
         && norm(carte.dataset.spectacles).indexOf(spectacle) !== -1
         && (!region || carte.dataset.region === region)
         && (!dept || carte.dataset.dept === dept)
-        && (!genres.length || correspond(specsCie, genres));
+        && (!genres.length || correspond(specsCie, genres)));
       carte.hidden = !ok;
       if (ok) visibles++;
       carte.querySelectorAll(".dg-show").forEach(function (spectacleCie) {
         var specs = (spectacleCie.dataset.specs || "").split("|");
-        spectacleCie.hidden = genres.length > 0 && !correspond(specs, genres);
+        spectacleCie.hidden = !coche && genres.length > 0 && !correspond(specs, genres);
       });
     });
     document.getElementById("dg-visibles").textContent = visibles;
@@ -162,7 +163,7 @@
   fDept.addEventListener("change", filtrer);
   fGenres.forEach(function (c) { c.addEventListener("change", filtrer); });
   cartes.forEach(function (carte) {
-    carte.querySelector('input[name="compagnie_ids"]').addEventListener("change", rafraichir);
+    carte.querySelector('input[name="compagnie_ids"]').addEventListener("change", function () { rafraichir(); filtrer(); });
   });
 
   remplirDepartements();

@@ -645,7 +645,8 @@ class TestSelectionClient:
 
         html = admin_client.get("/admin/selection-client").get_data(as_text=True)
         assert "Cie V" in html
-        assert "Notre admin vous répondra d'ici 2 jours." in html
+        assert "Nous vous invitons à nous communiquer les noms des compagnies" in html
+        assert "https://spectacleanimation.fr/ma-selection" in html
 
 
 class TestEvenementsPage:

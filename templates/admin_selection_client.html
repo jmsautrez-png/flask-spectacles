@@ -88,7 +88,24 @@
       <label class="dg-label" for="dg-email-client">Courriel du client</label>
       <input type="email" id="dg-email-client" name="email_client" required>
       <label class="dg-label" for="dg-message">Message (obligatoire)</label>
-      <textarea id="dg-message" name="message" required>Bonjour, suite à votre demande voici la sélection curée que nous vous conseillons. Merci de faire vos demandes de devis des compagnies qui vous intéressent (ouvrir le lien et faire la demande de devis). Notre admin vous répondra d'ici 2 jours.</textarea>
+      <textarea id="dg-message" name="message" required>Bonjour Madame Rudelle,
+
+Suite à votre demande, voici la sélection de spectacles que nous vous recommandons.
+
+Nous vous invitons à nous communiquer les noms des compagnies qui vous intéressent afin que nous puissions préparer les devis correspondants.
+
+Notre administrateur reviendra ensuite vers vous afin de vous transmettre les devis des compagnies que vous aurez sélectionnées.
+
+Vous pouvez également effectuer une demande de devis groupée directement depuis notre site internet :
+https://spectacleanimation.fr/ma-selection
+
+N’hésitez pas à contacter notre administrateur par téléphone si vous souhaitez être accompagnée dans votre choix ou apporter des précisions à votre demande.
+
+Tous les spectacles de cette sélection respectent votre budget, avec des tarifs compris entre 1 200 € et 1 600 € TTC.
+
+Nous restons à votre disposition.
+
+Bien cordialement,</textarea>
       <label class="dg-label" for="dg-signature">Signature (votre nom)</label>
       <input type="text" id="dg-signature" name="signature" value="{{ user.raison_sociale or user.username }}" required>
       <button type="submit" class="dg-btn">Envoyer la sélection au client</button>
@@ -152,16 +169,17 @@
     var visibles = 0;
     cartes.forEach(function (carte) {
       var specsCie = (carte.dataset.specialites || "").split("|");
-      var ok = norm(carte.dataset.nom).indexOf(nom) !== -1
+      var coche = carte.querySelector('input[name="compagnie_ids"]').checked;
+      var ok = coche || (norm(carte.dataset.nom).indexOf(nom) !== -1
         && norm(carte.dataset.spectacles).indexOf(spectacle) !== -1
         && (!region || carte.dataset.region === region)
         && (!dept || carte.dataset.dept === dept)
-        && (!genres.length || correspond(specsCie, genres));
+        && (!genres.length || correspond(specsCie, genres)));
       carte.hidden = !ok;
       if (ok) visibles++;
       carte.querySelectorAll(".dg-show").forEach(function (spectacleCie) {
         var specs = (spectacleCie.dataset.specs || "").split("|");
-        spectacleCie.hidden = genres.length > 0 && !correspond(specs, genres);
+        spectacleCie.hidden = !coche && genres.length > 0 && !correspond(specs, genres);
       });
     });
     document.getElementById("dg-visibles").textContent = visibles;
@@ -181,7 +199,7 @@
   fDept.addEventListener("change", filtrer);
   fGenres.forEach(function (c) { c.addEventListener("change", filtrer); });
   cartes.forEach(function (carte) {
-    carte.querySelector('input[name="compagnie_ids"]').addEventListener("change", rafraichir);
+    carte.querySelector('input[name="compagnie_ids"]').addEventListener("change", function () { rafraichir(); filtrer(); });
   });
 
   remplirDepartements();

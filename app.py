@@ -11092,28 +11092,38 @@ def _html_selection_client(message, signature, payload):
     """Courriel au client : son message, puis chaque compagnie avec ses spectacles et leurs liens."""
     blocs = []
     for cie in payload:
-        lignes = "".join(
-            f'<li style="margin:4px 0;">{html.escape(s["titre"])} : '
-            f'<a href="{s["devis"]}" style="color:#1b5e20;font-weight:600;">Demander un devis</a> · '
-            f'<a href="{s["fiche"]}" style="color:#1b5e20;">Voir la fiche</a></li>'
+        spectacles = "".join(
+            '<div style="padding:8px 0;border-top:1px solid #f0d7b0;">'
+            f'<div style="font-weight:bold;color:#483624;">{html.escape(s["titre"])}</div>'
+            f'<a href="{s["devis"]}" style="display:inline-block;margin:6px 8px 0 0;background:#75451f;color:#fff;padding:8px 14px;text-decoration:none;border-radius:8px;font-weight:bold;font-size:14px;">Demander un devis</a>'
+            f'<a href="{s["fiche"]}" style="display:inline-block;margin-top:6px;color:#75451f;font-weight:bold;font-size:14px;">Voir la fiche</a>'
+            '</div>'
             for s in cie["shows"]
         )
-        lieu = f' <span style="color:#666;">({html.escape(cie["ville"])})</span>' if cie["ville"] else ""
-        blocs.append(f'<li style="margin:10px 0;"><strong>{html.escape(cie["nom"])}</strong>{lieu}<ul style="margin:4px 0 0 0;">{lignes}</ul></li>')
+        lieu = f'<span style="color:#8a6d55;font-size:14px;font-weight:normal;"> · {html.escape(cie["ville"])}</span>' if cie["ville"] else ""
+        blocs.append(
+            '<div style="background:#fff;border:1px solid #f0d7b0;border-radius:12px;padding:14px 18px;margin:12px 0;">'
+            f'<div style="font-size:17px;color:#75451f;font-weight:bold;">{html.escape(cie["nom"])}{lieu}</div>'
+            f'{spectacles}</div>'
+        )
     liste = "".join(blocs)
     return f"""<!DOCTYPE html>
 <html lang="fr">
 <head><meta charset="UTF-8"><title>Sélection de compagnies</title></head>
-<body style="font-family:Arial,sans-serif; color:#333; max-width:600px; margin:0 auto;">
-  <div style="background:linear-gradient(135deg,#1b5e20,#2e7d32); padding:20px; text-align:center; border-radius:8px 8px 0 0;">
-    <h2 style="color:#fff; margin:0;">Sélection de compagnies</h2>
-  </div>
-  <div style="background:#f9f9f9; padding:24px; border-radius:0 0 8px 8px; border:1px solid #e0e0e0;">
-    <div style="background:#fff; padding:14px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap;">{html.escape(message)}</div>
-    <h3 style="margin:20px 0 6px 0;">Sélection ({len(payload)} compagnie(s))</h3>
-    <ul style="padding-left:18px; margin:0;">{liste}</ul>
-    <p style="margin-top:20px;">Merci de répondre directement à ce courriel.</p>
-    <p>{html.escape(signature)}</p>
+<body style="margin:0;padding:0;background:#f4ece1;font-family:Arial,sans-serif;color:#483624;">
+  <div style="max-width:600px;margin:0 auto;padding:20px;">
+    <div style="background:#fff;border-radius:14px 14px 0 0;padding:20px;text-align:center;border-bottom:3px solid #75451f;">
+      <img src="https://www.spectacleanimation.fr/static/img/logo_spectaclement_votre.png" alt="Spectacle'ment Vôtre" style="max-width:200px;">
+    </div>
+    <div style="background:#fff8ed;border:1px solid #f0d7b0;border-top:none;border-radius:0 0 14px 14px;padding:24px;line-height:1.6;">
+      <div style="background:#fff;border:1px solid #f0d7b0;border-radius:12px;padding:18px;white-space:pre-wrap;">{html.escape(message)}</div>
+      <h2 style="margin:24px 0 4px 0;color:#75451f;font-size:20px;">Votre sélection</h2>
+      <p style="margin:0;color:#8a6d55;font-size:14px;">{len(payload)} compagnie(s)</p>
+      {liste}
+      <p style="margin:20px 0 0 0;text-align:center;color:#75451f;font-weight:bold;">Merci de votre attention.</p>
+      <p style="margin:12px 0 0 0;">{html.escape(signature)}</p>
+    </div>
+    <p style="text-align:center;color:#8a6d55;font-size:12px;margin:14px 0 0 0;">Spectacle'ment Vôtre · spectacleanimation.fr</p>
   </div>
 </body></html>"""
 
