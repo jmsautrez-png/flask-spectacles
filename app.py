@@ -41,9 +41,14 @@ print("✓ Imports standards OK")
 
 import uuid
 import secrets
+import hashlib
+import base64
+import io
 import html
 import json
 import requests  # Pour l'API de géolocalisation
+import pyotp
+import qrcode
 
 # Import global de boto3 pour éviter NameError
 try:
@@ -85,7 +90,7 @@ from config import Config
 from models import db
 from models.models import (
     User, Show, PageVisit, VisitorLog, VisitorDailyStat, Review, Conversation, Message, ShowView,
-    Notification, PresignedUrlCache, Adhesion, FORMULES_ABONNEMENT,
+    Notification, PresignedUrlCache, Adhesion, AppareilConfiance, FORMULES_ABONNEMENT,
     FORMULE_ABO_DEFAUT, FORMULE_ABO_AVEC_TELEPHONE, FORMULE_ABO_SANS_TELEPHONE,
 )
 from seo_cities import FRENCH_CITIES, get_city_by_slug, get_all_city_slugs, get_neighbor_cities, get_city_seo_data, get_category_seo_data
@@ -473,6 +478,7 @@ def create_app() -> Flask:
     # 4. Configuration cookies de session (sécurité)
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.permanent_session_lifetime = _DUREE_SESSION
     if os.environ.get("FLASK_ENV") == "production":
         app.config["SESSION_COOKIE_SECURE"] = True  # HTTPS uniquement
 
@@ -1184,6 +1190,10 @@ def _run_critical_migrations(app: Flask) -> None:
         ("users", "siret", "VARCHAR(14)", "VARCHAR(14)", None),
         ("users", "licence_spectacle", "VARCHAR(100)", "VARCHAR(100)", None),
         ("users", "pro_verifie_auto_at", "TIMESTAMP", "DATETIME", None),
+        # ── Double authentification admin (TOTP) ──
+        ("users", "totp_secret", "VARCHAR(64)", "VARCHAR(64)", None),
+        ("users", "totp_actif", "BOOLEAN DEFAULT FALSE", "BOOLEAN DEFAULT 0", "FALSE"),
+        ("users", "codes_secours", "TEXT", "TEXT", None),
     ]
 
     is_pg = 'postgresql' in str(db.engine.url)
@@ -2249,6 +2259,117 @@ def _limite_pages_publiques(app: Flask, regle: str):
     return limiter_actif.limit(regle)
 
 
+_TENTATIVES_CONNEXION_MAX = 5
+_DUREE_BLOCAGE_CONNEXION = 15 * 60
+_DUREE_SESSION = timedelta(hours=8)
+
+
+def _echecs_recents(username: str) -> list:
+    """Échecs de connexion d'un compte dans la fenêtre de blocage (les plus anciens sont purgés)."""
+    echecs = current_app.extensions.setdefault("echecs_connexion", {})
+    cle = username.lower()
+    maintenant = time.time()
+    recents = [t for t in echecs.get(cle, []) if maintenant - t < _DUREE_BLOCAGE_CONNEXION]
+    if recents:
+        echecs[cle] = recents
+    else:
+        echecs.pop(cle, None)
+    return recents
+
+
+def _compte_bloque(username: str) -> bool:
+    return len(_echecs_recents(username)) >= _TENTATIVES_CONNEXION_MAX
+
+
+def _enregistrer_echec_connexion(username: str) -> None:
+    current_app.extensions.setdefault("echecs_connexion", {})[username.lower()] = _echecs_recents(username) + [time.time()]
+
+
+def _effacer_echecs_connexion(username: str) -> None:
+    current_app.extensions.setdefault("echecs_connexion", {}).pop(username.lower(), None)
+
+
+_DUREE_ATTENTE_2FA = 5 * 60
+_DUREE_APPAREIL_CONFIANCE = timedelta(days=30)
+_NOM_COOKIE_APPAREIL = "appareil_confiance"
+
+
+def _hash_jeton(jeton: str) -> str:
+    return hashlib.sha256(jeton.encode()).hexdigest()
+
+
+def _utilisateur_2fa_en_attente():
+    """Utilisateur dont le mot de passe est valide et qui doit encore saisir son code 2FA (expire après 5 min)."""
+    user_id = session.get("2fa_user_id")
+    if not user_id or time.time() - session.get("2fa_debut", 0) > _DUREE_ATTENTE_2FA:
+        for cle in ("2fa_user_id", "2fa_debut", "2fa_next"):
+            session.pop(cle, None)
+        return None
+    return db.session.get(User, user_id)
+
+
+def _appareil_de_confiance(user) -> bool:
+    jeton = request.cookies.get(_NOM_COOKIE_APPAREIL)
+    if not jeton:
+        return False
+    appareil = AppareilConfiance.query.filter_by(user_id=user.id, token_hash=_hash_jeton(jeton)).first()
+    return bool(appareil and appareil.expires_at > datetime.utcnow())
+
+
+def _memoriser_appareil(response, user) -> None:
+    """Pose un cookie d'appareil de confiance ; seul son hash est enregistré en base."""
+    jeton = secrets.token_urlsafe(32)
+    maintenant = datetime.utcnow()
+    AppareilConfiance.query.filter(AppareilConfiance.expires_at < maintenant).delete()
+    db.session.add(AppareilConfiance(
+        user_id=user.id,
+        token_hash=_hash_jeton(jeton),
+        expires_at=maintenant + _DUREE_APPAREIL_CONFIANCE,
+    ))
+    db.session.commit()
+    response.set_cookie(
+        _NOM_COOKIE_APPAREIL,
+        jeton,
+        max_age=int(_DUREE_APPAREIL_CONFIANCE.total_seconds()),
+        httponly=True,
+        samesite="Lax",
+        secure=current_app.config.get("SESSION_COOKIE_SECURE", False),
+    )
+
+
+def _revoquer_appareils_confiance(user) -> None:
+    """Supprime les appareils de confiance (à appeler avant commit lors d'un changement de mot de passe ou de 2FA)."""
+    AppareilConfiance.query.filter_by(user_id=user.id).delete()
+
+
+def _url_suivante_sure(next_url):
+    """Accepte uniquement une URL relative au site (protection contre l'open redirect)."""
+    from urllib.parse import urlparse
+    if not next_url:
+        return None
+    parsed = urlparse(next_url)
+    if not parsed.netloc and next_url.startswith('/') and '//' not in next_url:
+        return next_url
+    return None
+
+
+def _redirection_apres_connexion(user, next_url=None):
+    if next_url:
+        return redirect(next_url)
+    if user.is_admin:
+        return redirect(url_for("admin_dashboard"))
+    if getattr(user, "is_organisateur", False):
+        return redirect(url_for("mes_demandes"))
+    return redirect(url_for("company_dashboard"))
+
+
+def _qr_code_base64(contenu: str) -> str:
+    image = qrcode.make(contenu)
+    tampon = io.BytesIO()
+    image.save(tampon, format="PNG")
+    return base64.b64encode(tampon.getvalue()).decode()
+
+
 _FICHES_PIEGE = (
     "Compagnie Les Lanternes Imaginaires",
     "Théâtre du Pont Suspendu Fictif",
@@ -2848,6 +2969,7 @@ def register_routes(app: Flask) -> None:
         return render_template("demande_proposition_compte.html", demande=demande)
 
     @app.route("/login", methods=["GET", "POST"])
+    @_limite_pages_publiques(app, "10 per minute; 60 per hour")
     def login():
         if "username" in session:
             u = current_user()
@@ -2866,30 +2988,129 @@ def register_routes(app: Flask) -> None:
             username = request.form.get("username", "").strip()
             password = request.form.get("password", "").strip()
 
+            if _compte_bloque(username):
+                flash("Trop de tentatives échouées. Réessayez dans quelques minutes.", "danger")
+                return render_template("login.html", user=current_user())
+
             user = User.query.filter_by(username=username).first()
             if user and user.check_password(password):
-                session["username"] = user.username
-                flash("Bienvenue, vous êtes connecté !", "success")
-                
-                # Sécuriser la redirection (open redirect fix)
-                next_url = request.args.get("next")
-                if next_url:
-                    # Valider que l'URL est relative (même domaine)
-                    from urllib.parse import urlparse
-                    parsed = urlparse(next_url)
-                    # Accepter uniquement les URLs relatives sans domaine
-                    if not parsed.netloc and next_url.startswith('/') and '//' not in next_url:
-                        return redirect(next_url)
-                
-                if user.is_admin:
-                    return redirect(url_for("admin_dashboard"))
-                if getattr(user, "is_organisateur", False):
-                    return redirect(url_for("mes_demandes"))
-                return redirect(url_for("company_dashboard"))
+                _effacer_echecs_connexion(username)
+                next_url = _url_suivante_sure(request.args.get("next"))
+                if user.totp_actif and not _appareil_de_confiance(user):
+                    session["2fa_user_id"] = user.id
+                    session["2fa_debut"] = time.time()
+                    session["2fa_next"] = next_url
+                    return redirect(url_for("login_2fa"))
 
+                session["username"] = user.username
+                session.permanent = True
+                flash("Bienvenue, vous êtes connecté !", "success")
+                if user.is_admin and not user.totp_actif:
+                    flash("Conseil de sécurité : activez la double authentification depuis « Sécurité du compte ».", "info")
+                return _redirection_apres_connexion(user, next_url)
+
+            _enregistrer_echec_connexion(username)
+            app.logger.warning("Échec de connexion pour le compte %s", username)
             flash("Nom d'utilisateur ou mot de passe incorrect. Vérifiez vos identifiants.", "danger")
 
         return render_template("login.html", user=current_user())
+
+    @app.route("/login/2fa", methods=["GET", "POST"])
+    @_limite_pages_publiques(app, "10 per minute; 60 per hour")
+    def login_2fa():
+        user = _utilisateur_2fa_en_attente()
+        if user is None:
+            flash("La session de connexion a expiré. Reconnectez-vous.", "warning")
+            return redirect(url_for("login"))
+
+        if request.method == "POST":
+            if _compte_bloque(user.username):
+                flash("Trop de tentatives échouées. Réessayez dans quelques minutes.", "danger")
+                return render_template("login_2fa.html", user=None)
+
+            code = request.form.get("code", "")
+            valide = user.verifier_totp(code)
+            if not valide and user.consommer_code_secours(code):
+                valide = True
+                db.session.commit()
+
+            if valide:
+                _effacer_echecs_connexion(user.username)
+                next_url = session.pop("2fa_next", None)
+                session.pop("2fa_user_id", None)
+                session.pop("2fa_debut", None)
+                session["username"] = user.username
+                session.permanent = True
+                flash("Bienvenue, vous êtes connecté !", "success")
+                reponse = _redirection_apres_connexion(user, next_url)
+                if request.form.get("se_souvenir"):
+                    _memoriser_appareil(reponse, user)
+                return reponse
+
+            _enregistrer_echec_connexion(user.username)
+            app.logger.warning("Échec de vérification 2FA pour le compte %s", user.username)
+            flash("Code incorrect. Saisissez le code de votre application ou un code de secours.", "danger")
+
+        return render_template("login_2fa.html", user=None)
+
+    @app.route("/admin/securite", methods=["GET", "POST"])
+    @login_required
+    @admin_required
+    @_limite_pages_publiques(app, "20 per minute")
+    def admin_securite():
+        user = current_user()
+        codes_affiches = None
+
+        if request.method == "POST":
+            action = request.form.get("action")
+            if action == "activer":
+                secret = session.get("totp_setup")
+                code = request.form.get("code", "")
+                if not secret:
+                    flash("Session expirée. Rechargez la page pour générer un nouveau QR code.", "warning")
+                elif pyotp.TOTP(secret).verify(re.sub(r"\s", "", code), valid_window=1):
+                    user.totp_secret = secret
+                    user.totp_actif = True
+                    codes_affiches = user.generer_codes_secours()
+                    session.pop("totp_setup", None)
+                    db.session.commit()
+                    flash("Double authentification activée.", "success")
+                else:
+                    flash("Code incorrect. Vérifiez l'heure de votre téléphone et réessayez.", "danger")
+
+            elif action in ("desactiver", "regenerer") and user.totp_actif:
+                if not user.check_password(request.form.get("password", "")):
+                    flash("Mot de passe incorrect.", "danger")
+                elif not user.verifier_totp(request.form.get("code", "")):
+                    flash("Code d'authentification incorrect.", "danger")
+                elif action == "desactiver":
+                    user.totp_actif = False
+                    user.totp_secret = None
+                    user.codes_secours = None
+                    _revoquer_appareils_confiance(user)
+                    db.session.commit()
+                    flash("Double authentification désactivée.", "success")
+                else:
+                    codes_affiches = user.generer_codes_secours()
+                    db.session.commit()
+                    flash("Nouveaux codes de secours générés. Les anciens ne fonctionnent plus.", "success")
+
+        qr_code = None
+        secret_affiche = None
+        if not user.totp_actif:
+            if not session.get("totp_setup"):
+                session["totp_setup"] = pyotp.random_base32()
+            secret_affiche = session["totp_setup"]
+            uri = pyotp.TOTP(secret_affiche).provisioning_uri(name=user.username, issuer_name="Spectacle'ment VØtre")
+            qr_code = _qr_code_base64(uri)
+
+        return render_template(
+            "admin_securite.html",
+            user=user,
+            qr_code=qr_code,
+            secret_affiche=secret_affiche,
+            codes_affiches=codes_affiches,
+        )
 
     @app.route("/logout")
     def logout():
@@ -2913,8 +3134,9 @@ def register_routes(app: Flask) -> None:
 
             new_pwd = _generate_password(12)
             user.set_password(new_pwd)
+            _revoquer_appareils_confiance(user)
             db.session.commit()
-            
+
             # Essayer d'envoyer par email
             email_sent = False
             if getattr(current_app, "mail", None):
@@ -5937,10 +6159,10 @@ def register_routes(app: Flask) -> None:
             
             # Changer le mot de passe
             user.set_password(new_password)
+            _revoquer_appareils_confiance(user)
             db.session.commit()
             
             flash("Mot de passe modifié avec succès !", "success")
-            
             # Rediriger selon le type d'utilisateur
             if user.is_admin:
                 return redirect(url_for("admin_dashboard"))
@@ -10506,6 +10728,7 @@ def admin_reset_user_password(user_id):
     try:
         new_pwd = _generate_password(12)
         user.set_password(new_pwd)
+        _revoquer_appareils_confiance(user)
         db.session.commit()
         current_app.logger.info(
             f"[ADMIN] Mot de passe réinitialisé pour {user.username} (ID: {user_id}) par {current_user().username}"

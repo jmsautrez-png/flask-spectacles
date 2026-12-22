@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Vérification - Spectacle'ment VØtre{% endblock %}
+
+{% block content %}
+<div class="demande-wrap" style="max-width:500px;background:linear-gradient(135deg,#162447 0%,#283e5e 100%); border:2px solid #283e5e; border-radius:16px; padding:32px; margin-bottom:32px; position:relative; overflow:hidden; box-shadow:0 4px 16px #16244722; color:#fff;">
+  <h1 style="margin:0 0 8px 0; font-size:1.4rem; font-weight:700;">Vérification en deux étapes</h1>
+  <p class="text-muted" style="margin:0 0 24px 0;">
+    Saisissez le code à 6 chiffres de votre application d'authentification, ou un code de secours.
+  </p>
+
+  <form method="post" class="form demande-form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+    <fieldset class="demande-section">
+      <legend>Code</legend>
+      <label style="margin-bottom:16px;">
+        <span class="label-text">Code <span class="req">*</span></span>
+        <input name="code" type="text" required autofocus inputmode="text" autocomplete="one-time-code" placeholder="123456 ou code de secours">
+      </label>
+      <label style="display:flex; align-items:center; gap:8px; margin:0; font-size:0.95rem; color:#e0e6f6; cursor:pointer;">
+        <input type="checkbox" name="se_souvenir" value="1" checked style="width:auto; margin:0;">
+        Se souvenir de cet appareil pendant 30 jours
+      </label>
+    </fieldset>
+
+    <div class="demande-actions">
+      <button type="submit" class="publish-btn" style="width:100%; padding:14px; font-size:1rem; border-radius:10px; background:linear-gradient(135deg,#1976d2 0%,#355c7d 100%); color:#fff; font-weight:700; border:none; box-shadow:0 2px 8px #1976d244; transition:all 0.2s;">
+        Vérifier
+      </button>
+      <p style="margin:18px 0 0 0; text-align:center; font-size:0.92rem; color:#b0bcd5;">
+        <a href="{{ url_for('login') }}" style="color:#ff9800; text-decoration:none; border-bottom:1px dotted #ff9800;">Retour à la connexion</a>
+      </p>
+    </div>
+  </form>
+</div>
+
+{# Hide SEO block and footer on login page #}
+<style>
+  main.container .seo-block { display: none; }
+  .site-footer { display: none; }
+</style>
+{% endblock %}

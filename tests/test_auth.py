@@ -3,7 +3,17 @@ from datetime import datetime
 
 import pytest
 
-from models.models import Show
+from models.models import AppareilConfiance, Show, User
+
+
+@pytest.fixture
+def connexions_propres(app):
+    """Remet à zéro le limiteur et les échecs de connexion (fixture app partagée à la session)."""
+    app.limiter.reset()
+    app.extensions.pop("echecs_connexion", None)
+    yield
+    app.limiter.reset()
+    app.extensions.pop("echecs_connexion", None)
 
 
 class TestLoginRoute:
@@ -40,6 +50,105 @@ class TestLoginRoute:
         resp = logged_in_client.get("/login", follow_redirects=False)
         # Already logged in — may redirect or show page
         assert resp.status_code in (200, 302)
+
+    def test_compte_bloque_apres_echecs_repetes_meme_avec_bon_mot_de_passe(self, connexions_propres, client, admin_user):
+        from app import _TENTATIVES_CONNEXION_MAX
+        for _ in range(_TENTATIVES_CONNEXION_MAX):
+            client.post("/login", data={"username": "testadmin", "password": "mauvais"})
+        resp = client.post("/login", data={"username": "testadmin", "password": "testpass123"}, follow_redirects=True)
+        assert "Trop de tentatives" in resp.data.decode("utf-8")
+        with client.session_transaction() as sess:
+            assert "username" not in sess
+
+    def test_connexion_reussie_remet_le_compteur_a_zero(self, app, connexions_propres, client, admin_user):
+        from app import _TENTATIVES_CONNEXION_MAX
+        for _ in range(_TENTATIVES_CONNEXION_MAX - 1):
+            client.post("/login", data={"username": "testadmin", "password": "mauvais"})
+        client.post("/login", data={"username": "testadmin", "password": "testpass123"})
+        with client.session_transaction() as sess:
+            assert sess.get("username") == "testadmin"
+            assert sess.permanent is True
+        client.get("/logout")
+        app.limiter.reset()
+        for _ in range(_TENTATIVES_CONNEXION_MAX - 1):
+            client.post("/login", data={"username": "testadmin", "password": "mauvais"})
+        resp = client.post("/login", data={"username": "testadmin", "password": "testpass123"}, follow_redirects=True)
+        assert "Trop de tentatives" not in resp.data.decode("utf-8")
+
+
+@pytest.fixture
+def admin_avec_2fa(app, admin_user):
+    """Active le TOTP sur le compte admin de test et renvoie (secret, codes de secours)."""
+    import pyotp
+    from models import db
+
+    secret = pyotp.random_base32()
+    with app.app_context():
+        user = User.query.filter_by(username="testadmin").first()
+        user.totp_secret = secret
+        user.totp_actif = True
+        codes = user.generer_codes_secours()
+        db.session.commit()
+    yield secret, codes
+    with app.app_context():
+        user = User.query.filter_by(username="testadmin").first()
+        user.totp_actif = False
+        user.totp_secret = None
+        user.codes_secours = None
+        AppareilConfiance.query.delete()
+        db.session.commit()
+
+
+class TestDoubleAuthentification:
+    """Connexion admin avec TOTP, codes de secours et appareils de confiance."""
+
+    def test_mot_de_passe_seul_redirige_vers_la_2fa(self, connexions_propres, client, admin_avec_2fa):
+        resp = client.post("/login", data={"username": "testadmin", "password": "testpass123"})
+        assert resp.status_code == 302
+        assert resp.headers["Location"].endswith("/login/2fa")
+        with client.session_transaction() as sess:
+            assert "username" not in sess
+            assert sess.get("2fa_user_id") is not None
+
+    def test_code_totp_valide_connecte(self, connexions_propres, client, admin_avec_2fa):
+        import pyotp
+        secret, _ = admin_avec_2fa
+        client.post("/login", data={"username": "testadmin", "password": "testpass123"})
+        client.post("/login/2fa", data={"code": pyotp.TOTP(secret).now()})
+        with client.session_transaction() as sess:
+            assert sess.get("username") == "testadmin"
+
+    def test_code_totp_faux_ne_connecte_pas(self, connexions_propres, client, admin_avec_2fa):
+        client.post("/login", data={"username": "testadmin", "password": "testpass123"})
+        client.post("/login/2fa", data={"code": "000000"})
+        with client.session_transaction() as sess:
+            assert "username" not in sess
+
+    def test_code_de_secours_utilisable_une_seule_fois(self, connexions_propres, client, admin_avec_2fa):
+        _, codes = admin_avec_2fa
+        client.post("/login", data={"username": "testadmin", "password": "testpass123"})
+        client.post("/login/2fa", data={"code": codes[0]})
+        with client.session_transaction() as sess:
+            assert sess.get("username") == "testadmin"
+        client.get("/logout")
+
+        resp = client.post("/login", data={"username": "testadmin", "password": "testpass123"})
+        assert resp.status_code == 302
+        client.post("/login/2fa", data={"code": codes[0]})
+        with client.session_transaction() as sess:
+            assert "username" not in sess
+
+    def test_appareil_de_confiance_evite_la_2fa(self, connexions_propres, client, admin_avec_2fa):
+        import pyotp
+        secret, _ = admin_avec_2fa
+        client.post("/login", data={"username": "testadmin", "password": "testpass123"})
+        client.post("/login/2fa", data={"code": pyotp.TOTP(secret).now(), "se_souvenir": "1"})
+        client.get("/logout")
+
+        resp = client.post("/login", data={"username": "testadmin", "password": "testpass123"})
+        assert not resp.headers["Location"].endswith("/login/2fa")
+        with client.session_transaction() as sess:
+            assert sess.get("username") == "testadmin"
 
 
 class TestLogoutRoute:

@@ -1,8 +1,10 @@
 # models/models.py
 import json
+import re
 import secrets
 from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
+import pyotp
 from . import db
 
 # Modèle pour les demandes d'animation
@@ -164,12 +166,40 @@ class User(db.Model):
     siret = db.Column(db.String(14), nullable=True)
     licence_spectacle = db.Column(db.String(100), nullable=True)
     pro_verifie_auto_at = db.Column(db.DateTime, nullable=True)  # Date d'attribution auto du badge "pro_verifie"
+    # Double authentification (TOTP). Le secret est en clair côté serveur : il doit rester confidentiel.
+    totp_secret = db.Column(db.String(64), nullable=True)
+    totp_actif = db.Column(db.Boolean, nullable=False, default=False, server_default="false")
+    # Codes de secours à usage unique, stockés sous forme de hash (liste JSON).
+    codes_secours = db.Column(db.Text, nullable=True)
 
     def set_password(self, password: str):
         self.password_hash = generate_password_hash(password)
 
     def check_password(self, password: str) -> bool:
         return check_password_hash(self.password_hash, password)
+
+    def verifier_totp(self, code: str) -> bool:
+        if not self.totp_actif or not self.totp_secret:
+            return False
+        code = re.sub(r"\s", "", code or "")
+        return code.isdigit() and pyotp.TOTP(self.totp_secret).verify(code, valid_window=1)
+
+    def generer_codes_secours(self) -> list:
+        """Remplace les codes de secours. Renvoie les codes en clair : ils ne sont affichés qu'une seule fois."""
+        codes = [secrets.token_hex(4) for _ in range(8)]
+        self.codes_secours = json.dumps([generate_password_hash(c) for c in codes])
+        return [f"{c[:4]}-{c[4:]}" for c in codes]
+
+    def consommer_code_secours(self, code: str) -> bool:
+        """Valide un code de secours une seule fois : le code utilisé est retiré de la liste."""
+        code = re.sub(r"[\s-]", "", code or "").lower()
+        hashes = json.loads(self.codes_secours or "[]")
+        for i, h in enumerate(hashes):
+            if check_password_hash(h, code):
+                del hashes[i]
+                self.codes_secours = json.dumps(hashes)
+                return True
+        return False
 
     @property
     def is_modele_payant(self) -> bool:
@@ -622,6 +652,21 @@ class InactiveAccountPurgeDatabase(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     identity = db.Column(db.String(36), nullable=False, unique=True)
+
+
+class AppareilConfiance(db.Model):
+    """Appareil de confiance : dispense du code 2FA pendant une durée limitée.
+
+    Seul le hash SHA-256 du jeton du cookie est stocké ; le jeton lui-même n'est jamais en base.
+    """
+
+    __tablename__ = "appareils_confiance"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
 # ─────────────────────────────────────────────────────────────

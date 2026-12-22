@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Sécurité du compte - Spectacle'ment VØtre{% endblock %}
+
+{% block content %}
+<div style="max-width:640px; margin:24px auto; background:linear-gradient(135deg,#162447 0%,#283e5e 100%); border:2px solid #283e5e; border-radius:16px; padding:32px; color:#fff; box-shadow:0 4px 16px #16244722;">
+  <h1 style="margin:0 0 8px 0; font-size:1.4rem; font-weight:700;">Sécurité du compte</h1>
+  <p style="margin:0 0 24px 0; color:#b0bcd5;">
+    Double authentification (code à 6 chiffres via une application comme Google Authenticator, Microsoft Authenticator ou Aegis).
+  </p>
+
+  {% if codes_affiches %}
+  <div style="background:#0f1b33; border:2px dashed #ff9800; border-radius:12px; padding:20px; margin-bottom:24px;">
+    <h2 style="margin:0 0 8px 0; font-size:1.1rem; color:#ff9800;">Codes de secours</h2>
+    <p style="margin:0 0 12px 0; color:#e0e6f6;">
+      Notez ces codes maintenant et conservez-les hors de l'ordinateur. Chacun ne fonctionne qu'une seule fois. Ils ne seront plus jamais affichés.
+    </p>
+    <ul style="columns:2; list-style:none; padding:0; margin:0; font-family:monospace; font-size:1.05rem; letter-spacing:1px;">
+      {% for code in codes_affiches %}<li style="margin-bottom:6px;">{{ code }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if user.totp_actif %}
+    <p style="margin:0 0 20px 0; color:#22c55e; font-weight:700;">✔ Double authentification active</p>
+
+    <form method="post" style="margin-bottom:24px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <input type="hidden" name="action" value="regenerer"/>
+      <h2 style="font-size:1.05rem; margin:0 0 8px 0;">Régénérer les codes de secours</h2>
+      <p style="margin:0 0 10px 0; color:#b0bcd5; font-size:0.92rem;">Les anciens codes cesseront de fonctionner.</p>
+      <input name="password" type="password" required placeholder="Mot de passe actuel" autocomplete="current-password" style="margin-bottom:8px;">
+      <input name="code" type="text" required inputmode="numeric" autocomplete="one-time-code" placeholder="Code à 6 chiffres" style="margin-bottom:8px;">
+      <button type="submit" class="publish-btn" style="padding:10px 18px; border-radius:8px; background:#355c7d; color:#fff; border:none; font-weight:700;">Régénérer</button>
+    </form>
+
+    <form method="post" onsubmit="return confirm('Désactiver la double authentification ?');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <input type="hidden" name="action" value="desactiver"/>
+      <h2 style="font-size:1.05rem; margin:0 0 8px 0;">Désactiver</h2>
+      <input name="password" type="password" required placeholder="Mot de passe actuel" autocomplete="current-password" style="margin-bottom:8px;">
+      <input name="code" type="text" required inputmode="numeric" autocomplete="one-time-code" placeholder="Code à 6 chiffres" style="margin-bottom:8px;">
+      <button type="submit" style="padding:10px 18px; border-radius:8px; background:#b91c1c; color:#fff; border:none; font-weight:700;">Désactiver la double authentification</button>
+    </form>
+  {% else %}
+    <ol style="padding-left:20px; color:#e0e6f6; line-height:1.6;">
+      <li>Ouvrez votre application d'authentification et scannez ce QR code.</li>
+      <li>Si le scan est impossible, saisissez la clé manuellement : <code style="color:#ff9800; word-break:break-all;">{{ secret_affiche }}</code></li>
+      <li>Saisissez le code à 6 chiffres affiché pour confirmer.</li>
+    </ol>
+    <div style="text-align:center; margin:16px 0;">
+      <img src="data:image/png;base64,{{ qr_code }}" alt="QR code de double authentification" width="220" height="220" style="background:#fff; padding:10px; border-radius:12px;">
+    </div>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <input type="hidden" name="action" value="activer"/>
+      <input name="code" type="text" required inputmode="numeric" autocomplete="one-time-code" placeholder="Code à 6 chiffres" style="margin-bottom:12px;">
+      <button type="submit" class="publish-btn" style="width:100%; padding:14px; border-radius:10px; background:linear-gradient(135deg,#1976d2 0%,#355c7d 100%); color:#fff; font-weight:700; border:none;">Activer la double authentification</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}
