@@ -540,7 +540,7 @@ class TestDevisGroupeAdmin:
         cie_mails = [m for m in outbox if m.recipients == ["a@example.test"]]
         assert len(cie_mails) == 1
         assert cie_mails[0].reply_to == app.config.get("MAIL_DEFAULT_SENDER")
-        assert "Laureline" in cie_mails[0].html
+        assert "Spectacle'ment Vôtre | Jean" in cie_mails[0].html
         assert "Mende" in cie_mails[0].html
         assert "Show cie-a" in cie_mails[0].html
         assert "/spectacle/" in cie_mails[0].html
@@ -560,7 +560,28 @@ class TestDevisGroupeAdmin:
         assert "Cie R" in recap.html
         assert "Show cie-r" in recap.html
 
-    def test_seuls_les_spectacles_coches_partent_au_devis(self, app, admin_client, db):
+    def test_type_budget_et_lieu_sont_dans_le_devis_et_le_recapitulatif(self, app, admin_client, db):
+        from models.models import Show
+        cie = self._compagnie("cie-l", "Cie L", "l@example.test")
+        form = {**self.FORM, "type_lieu": "Festival", "budget": "730 à 930 € — Artiste / spectacle local (région / dpt)",
+                "region": "Occitanie", "departement": "48",
+                "compagnie_ids": [str(cie.id)], "show_ids": [str(Show.query.filter_by(user_id=cie.id).first().id)]}
+
+        with app.mail.record_messages() as outbox:
+            admin_client.post("/admin/devis-groupe/envoyer", data=form)
+
+        for html in [next(m for m in outbox if m.recipients == ["l@example.test"]).html,
+                     next(m for m in outbox if m.subject.startswith("[RECAP]")).html]:
+            assert "Festival" in html
+            assert "730 à 930 €" in html
+            assert "Occitanie" in html
+            assert "Lozère" in html
+        company = next(m for m in outbox if m.recipients == ["l@example.test"]).html
+        assert "Budget indiqué par le client" in company
+        assert "commissionnement" in company
+        assert "Merci de répondre directement" not in company
+        assert 'href="mailto:laureline@spectacleanimation.fr"' in company
+
         from models import db as database
         from models.models import Show
         cie = self._compagnie("cie-y", "Cie Y", "y@example.test")

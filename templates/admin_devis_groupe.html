@@ -95,6 +95,33 @@
       <input type="text" id="dg-ville" name="ville" required>
       <label class="dg-label" for="dg-date">Date</label>
       <input type="text" id="dg-date" name="date" placeholder="ex. 12 mars 2027" required>
+      <label class="dg-label" for="dg-type-lieu">Type de lieu</label>
+      <select id="dg-type-lieu" name="type_lieu">
+        <option value="">-- Choisir --</option>
+        {% for lieu in ['Festival', 'Spectacle de rue', 'Salle de spectacle', 'Salle des fêtes', 'École / Crèche', 'Médiathèque', 'Mairie / Institution', 'Espace extérieur', 'Centre culturel', 'CSE / Entreprise', 'Autre'] %}
+        <option value="{{ lieu }}">{{ lieu }}</option>
+        {% endfor %}
+      </select>
+      <label class="dg-label" for="dg-budget">Budget</label>
+      <select id="dg-budget" name="budget">
+        <option value="">-- Sélectionner --</option>
+        <option value="À partir de 300 € — Ateliers divers, maquillage, ballons, déambulation, Père Noël, etc.">À partir de 300 € — Ateliers divers, maquillage, ballons, déambulation, Père Noël, etc.</option>
+        <option value="730 à 930 € — Artiste / spectacle local (région / dpt)">730 à 930 € — Artiste / spectacle local (région / dpt)</option>
+        <option value="930 à 1200 € — Spectacle standard">930 à 1200 € — Spectacle standard</option>
+        <option value="1200 à 1600 € — Spectacle plus élaboré">1200 à 1600 € — Spectacle plus élaboré</option>
+        <option value="1600 à 2000 € — Spectacle premium">1600 à 2000 € — Spectacle premium</option>
+        <option value="2000 à 3000 € — Grand spectacle">2000 à 3000 € — Grand spectacle</option>
+        <option value="3000 à 5000 € — Grand spectacle / plusieurs artistes">3000 à 5000 € — Grand spectacle / plusieurs artistes</option>
+        <option value="Plus de 5000 € — Événement d'envergure">Plus de 5000 € — Événement d'envergure</option>
+      </select>
+      <label class="dg-label" for="dg-lieu-region">Lieu (région / dpt)</label>
+      <select id="dg-lieu-region" name="region">
+        <option value="">-- Région --</option>
+        {% for r in regions %}
+        <option value="{{ r }}">{{ r }}</option>
+        {% endfor %}
+      </select>
+      <select id="dg-lieu-dept" name="departement" style="margin-top:6px;"></select>
       <label class="dg-label" for="dg-message">Message</label>
       <textarea id="dg-message" name="message" required></textarea>
       <label class="dg-label" for="dg-signature">Signature (votre nom)</label>
@@ -127,14 +154,17 @@
     return specs.some(function (s) { return genres.indexOf(s) !== -1; });
   }
 
-  function remplirDepartements() {
-    var liste = DEPARTEMENTS[fRegion.value] || DEPARTEMENTS[""];
-    var courant = fDept.value;
-    fDept.innerHTML = "";
-    fDept.appendChild(new Option("Tous les départements", ""));
-    liste.forEach(function (d) { fDept.appendChild(new Option(d[1], d[0])); });
-    fDept.value = liste.some(function (d) { return d[0] === courant; }) ? courant : "";
+  function remplirDepartements(selRegion, selDept, libelleToutes) {
+    var liste = DEPARTEMENTS[selRegion.value] || DEPARTEMENTS[""];
+    var courant = selDept.value;
+    selDept.innerHTML = "";
+    selDept.appendChild(new Option(libelleToutes, ""));
+    liste.forEach(function (d) { selDept.appendChild(new Option(d[1], d[0])); });
+    selDept.value = liste.some(function (d) { return d[0] === courant; }) ? courant : "";
   }
+
+  var lieuRegion = document.getElementById("dg-lieu-region");
+  var lieuDept = document.getElementById("dg-lieu-dept");
 
   function filtrer() {
     var nom = norm(fNom.value), spectacle = norm(fSpectacle.value);
@@ -169,14 +199,16 @@
 
   fNom.addEventListener("input", filtrer);
   fSpectacle.addEventListener("input", filtrer);
-  fRegion.addEventListener("change", function () { remplirDepartements(); filtrer(); });
+  fRegion.addEventListener("change", function () { remplirDepartements(fRegion, fDept, "Tous les départements"); filtrer(); });
+  lieuRegion.addEventListener("change", function () { remplirDepartements(lieuRegion, lieuDept, "-- Département --"); });
   fDept.addEventListener("change", filtrer);
   fGenres.forEach(function (c) { c.addEventListener("change", filtrer); });
   cartes.forEach(function (carte) {
     carte.querySelector('input[name="compagnie_ids"]').addEventListener("change", function () { rafraichir(); filtrer(); });
   });
 
-  remplirDepartements();
+  remplirDepartements(fRegion, fDept, "Tous les départements");
+  remplirDepartements(lieuRegion, lieuDept, "-- Département --");
   filtrer();
   rafraichir();
 })();

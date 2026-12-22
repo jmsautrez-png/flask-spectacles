@@ -10958,7 +10958,18 @@ def _html_fiches_promo(fiches):
         for titre, url in fiches
     )
 
-def _recap_devis_groupe_admin(destinataires, ville, date_evt, message, contactees, echecs):
+def _lignes_details_devis(type_lieu, budget, region, departement):
+    """Lignes du tableau de la demande de devis : type de lieu, budget et localisation (région / département)."""
+    from utils.geo import departement_choices
+    libelle_dept = dict(departement_choices()).get(departement, "") if departement else ""
+    lieu = " — ".join(x for x in [region, libelle_dept] if x)
+    lignes = ""
+    for libelle, valeur in [("Type de lieu", type_lieu), ("Budget indiqué par le client", budget), ("Lieu (région / dpt)", lieu)]:
+        if valeur:
+            lignes += f'<tr><td style="padding:6px 0; color:#8a6d55; width:150px; vertical-align:top;">{libelle}</td><td style="padding:6px 0;">{html.escape(valeur)}</td></tr>\n      '
+    return lignes
+
+def _recap_devis_groupe_admin(destinataires, ville, date_evt, message, contactees, echecs, details_rows=""):
     """Récapitulatif unique à l'administrateur : compagnies contactées avec leurs fiches promo, et échecs."""
     lignes = "".join(
         f'<li style="margin:8px 0;"><strong>{html.escape(nom)}</strong><ul style="margin:4px 0 0 0;">{_html_fiches_promo(fiches)}</ul></li>'
@@ -10975,6 +10986,7 @@ def _recap_devis_groupe_admin(destinataires, ville, date_evt, message, contactee
   <table style="width:100%; border-collapse:collapse;">
     <tr><td style="padding:6px 0; color:#666;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
     <tr><td style="padding:6px 0; color:#666;">Date</td><td style="padding:6px 0;">{html.escape(date_evt)}</td></tr>
+    {details_rows}
   </table>
   <div style="background:#f9f9f9; padding:12px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap; margin-top:10px;">{html.escape(message)}</div>
   <h3 style="margin:18px 0 6px 0;">Compagnies contactées ({len(contactees)})</h3>
@@ -11000,6 +11012,10 @@ def admin_devis_groupe_envoyer():
     date_evt = request.form.get("date", "").strip()
     message = request.form.get("message", "").strip()
     signature = request.form.get("signature", "").strip()
+    type_lieu = request.form.get("type_lieu", "").strip()
+    budget = request.form.get("budget", "").strip()
+    region = request.form.get("region", "").strip()
+    departement = request.form.get("departement", "").strip()
     if not ids or not show_ids or not all([ville, date_evt, message, signature]):
         flash("Cochez au moins une compagnie et au moins un de ses spectacles, puis renseignez la ville, la date, le message et la signature.", "danger")
         return redirect(url_for("admin_devis_groupe"))
@@ -11016,6 +11032,7 @@ def admin_devis_groupe_envoyer():
             (show.title, url_for("show_detail_seo", slug=show_slug(show), _external=True))
         )
     envoyes = 0
+    details_rows = _lignes_details_devis(type_lieu, budget, region, departement)
     echecs = []
     contactees = []
     for cie in User.query.filter(User.id.in_(ids)).all():
@@ -11024,26 +11041,38 @@ def admin_devis_groupe_envoyer():
         if cie.is_admin or cie.is_organisateur or not cie.email or not fiches:
             echecs.append(nom_cie)
             continue
-        promo_html = f"""<p style="margin-top:20px;"><strong>Dossier promo</strong> : retrouvez vos spectacles sur notre plateforme (photos, description, vidéo).</p>
-    <ul style="padding-left:18px; margin:6px 0 0 0;">{_html_fiches_promo(fiches)}</ul>"""
+        concerne = "votre spectacle" if len(fiches) == 1 else "vos spectacles"
         body_html = f"""<!DOCTYPE html>
 <html lang="fr">
 <head><meta charset="UTF-8"><title>Demande de devis</title></head>
-<body style="font-family:Arial,sans-serif; color:#333; max-width:600px; margin:0 auto;">
-  <div style="background:linear-gradient(135deg,#1b5e20,#2e7d32); padding:20px; text-align:center; border-radius:8px 8px 0 0;">
-    <h2 style="color:#fff; margin:0;">Demande de devis</h2>
-  </div>
-  <div style="background:#f9f9f9; padding:24px; border-radius:0 0 8px 8px; border:1px solid #e0e0e0;">
-    <p>Bonjour {html.escape(nom_cie)},</p>
-    <p>Nous souhaitons obtenir un devis pour vos spectacles.</p>
-    <table style="width:100%; border-collapse:collapse;">
-      <tr><td style="padding:6px 0; color:#666; width:120px; vertical-align:top;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
-      <tr><td style="padding:6px 0; color:#666;">Date</td><td style="padding:6px 0;">{html.escape(date_evt)}</td></tr>
-    </table>
-    <div style="background:#fff; padding:14px; border-radius:6px; border:1px solid #e0e0e0; white-space:pre-wrap; margin-top:12px;">{html.escape(message)}</div>
-    {promo_html}
-    <p style="margin-top:20px;">Merci de répondre directement à ce courriel.</p>
-    <p>{html.escape(signature)}</p>
+<body style="margin:0;padding:0;background:#f4ece1;font-family:Arial,sans-serif;color:#483624;">
+  <div style="max-width:600px;margin:0 auto;padding:20px;">
+    <div style="background:#fff;border-radius:14px 14px 0 0;padding:20px;text-align:center;border-bottom:3px solid #75451f;">
+      <img src="https://www.spectacleanimation.fr/static/img/logo_spectaclement_votre.png" alt="Spectacle'ment Vôtre" style="max-width:200px;">
+    </div>
+    <div style="background:#fff8ed;border:1px solid #f0d7b0;border-top:none;border-radius:0 0 14px 14px;padding:24px;line-height:1.6;">
+      <p style="margin:0 0 12px 0;">Bonjour {html.escape(nom_cie)},</p>
+      <p style="margin:0 0 12px 0;">L'un de nos partenaires nous sollicite pour un devis concernant {concerne} :</p>
+      <div style="background:#fff;border:1px solid #f0d7b0;border-radius:12px;padding:14px 18px;margin:12px 0;">
+        <table style="width:100%; border-collapse:collapse;">
+          <tr><td style="padding:6px 0; color:#8a6d55; width:150px; vertical-align:top;">Date</td><td style="padding:6px 0;">{html.escape(date_evt)}</td></tr>
+          <tr><td style="padding:6px 0; color:#8a6d55; vertical-align:top;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
+          {details_rows}
+          <tr><td style="padding:6px 0; color:#8a6d55; vertical-align:top;">Demande</td><td style="padding:6px 0; white-space:pre-wrap;">{html.escape(message)}</td></tr>
+        </table>
+      </div>
+      <div style="padding:8px 0; border-top:1px solid #f0d7b0;">
+        <div style="font-weight:bold; color:#75451f;">Votre fiche sur notre plateforme (photos, description, vidéo) :</div>
+        <ul style="padding-left:18px; margin:6px 0 0 0;">{_html_fiches_promo(fiches)}</ul>
+      </div>
+      <p style="margin:16px 0 12px 0;">Nous vous remercions de nous confirmer votre disponibilité pour cette date et de nous adresser votre devis en réponse à ce courriel, en précisant ce qu'il comprend (nombre d'intervenants, sonorisation, charges, déplacement).</p>
+      <p style="margin:0 0 12px 0;">Spectacle'ment Vôtre gère l'ensemble de la transaction avec le client : établissement du devis et du contrat, suivi de la réservation et facturation. Vous n'avez donc pas à vous occuper de la relation commerciale avec le client.</p>
+      <p style="margin:0 0 12px 0;">Je me permets également de vous préciser que, si notre client venait à concrétiser une réservation avec votre compagnie, un commissionnement serait appliqué en supplément de votre tarif et directement facturé au client (entre 5 et 15 %). Aucune commission ne vous est demandée : elle est entièrement supportée par l'organisateur et permet d'assurer la maintenance de la plateforme et du site. Votre tarif reste donc intégralement celui de votre devis.</p>
+      <p style="margin:0 0 12px 0;">Nous restons à votre disposition pour toute question.</p>
+      <p style="margin:12px 0 0 0;">Spectacle'ment Vôtre | Jean</p>
+      <p style="margin:12px 0 0 0;">Contact compagnie : <a href="mailto:laureline@spectacleanimation.fr" style="color:#75451f;font-weight:bold;">laureline@spectacleanimation.fr</a></p>
+    </div>
+    <p style="text-align:center;color:#8a6d55;font-size:12px;margin:14px 0 0 0;">Spectacle'ment Vôtre · spectacleanimation.fr</p>
   </div>
 </body></html>"""
         try:
@@ -11062,7 +11091,7 @@ def admin_devis_groupe_envoyer():
 
     if envoyes and destinataires_recap:
         try:
-            _recap_devis_groupe_admin(destinataires_recap, ville, date_evt, message, contactees, echecs)
+            _recap_devis_groupe_admin(destinataires_recap, ville, date_evt, message, contactees, echecs, details_rows)
         except Exception as e:
             current_app.logger.error(f"[DEVIS] Récapitulatif admin non envoyé : {e}")
 
