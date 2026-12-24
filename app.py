@@ -4768,8 +4768,8 @@ def register_routes(app: Flask) -> None:
             preference_local = request.form.get("preference_local") == "1"
             message = request.form.get("message", "").strip()
 
-            if not all([nom, structure, email, message]):
-                flash("Veuillez remplir les champs obligatoires (nom, structure, email, message).", "danger")
+            if not all([nom, structure, email, telephone, date_manifestation, budget, message]):
+                flash("Veuillez remplir les champs obligatoires (nom, structure, email, téléphone, date, budget, message).", "danger")
                 return render_template("demande_devis.html", show=show, user=current_user())
 
             import re as _re
@@ -11189,7 +11189,7 @@ def _lignes_details_devis(type_lieu, budget, region, departement):
     lignes = ""
     for libelle, valeur in [("Type de lieu", type_lieu), ("Budget indiqué par le client", budget), ("Lieu (région / dpt)", lieu)]:
         if valeur:
-            lignes += f'<tr><td style="padding:6px 0; color:#8a6d55; width:150px; vertical-align:top;">{libelle}</td><td style="padding:6px 0;">{html.escape(valeur)}</td></tr>\n      '
+            lignes += f'<tr><td style="padding:6px 0; color:#666; width:150px; vertical-align:top;">{libelle}</td><td style="padding:6px 0;">{html.escape(valeur)}</td></tr>\n      '
     return lignes
 
 def _recap_devis_groupe_admin(destinataires, ville, date_evt, message, contactees, echecs, details_rows=""):
@@ -11268,24 +11268,24 @@ def admin_devis_groupe_envoyer():
         body_html = f"""<!DOCTYPE html>
 <html lang="fr">
 <head><meta charset="UTF-8"><title>Demande de devis</title></head>
-<body style="margin:0;padding:0;background:#f4ece1;font-family:Arial,sans-serif;color:#483624;">
+<body style="margin:0;padding:0;background:#f9f9f9;font-family:Arial,sans-serif;color:#333;">
   <div style="max-width:600px;margin:0 auto;padding:20px;">
-    <div style="background:#fff;border-radius:14px 14px 0 0;padding:20px;text-align:center;border-bottom:3px solid #75451f;">
-      <img src="https://www.spectacleanimation.fr/static/img/logo_spectaclement_votre.png" alt="Spectacle'ment Vôtre" style="max-width:200px;">
+    <div style="background:linear-gradient(135deg,#1b5e20,#2e7d32); padding:20px; text-align:center; border-radius:8px 8px 0 0;">
+      <img src="https://www.spectacleanimation.fr/static/img/logo_spectaclement_votre.png" alt="Spectacle'ment Vôtre" style="max-width:200px; background:#fff; border-radius:8px; padding:6px;">
     </div>
-    <div style="background:#fff8ed;border:1px solid #f0d7b0;border-top:none;border-radius:0 0 14px 14px;padding:24px;line-height:1.6;">
+    <div style="background:#fff;border:1px solid #e0e0e0;border-top:none;border-radius:0 0 8px 8px;padding:24px;line-height:1.6;">
       <p style="margin:0 0 12px 0;">Bonjour {html.escape(nom_cie)},</p>
       <p style="margin:0 0 12px 0;">L'un de nos partenaires nous sollicite pour un devis concernant {concerne} :</p>
-      <div style="background:#fff;border:1px solid #f0d7b0;border-radius:12px;padding:14px 18px;margin:12px 0;">
+      <div style="background:#e8f5e9;border:1px solid #c8e6c9;border-left:4px solid #2e7d32;border-radius:8px;padding:14px 18px;margin:12px 0;">
         <table style="width:100%; border-collapse:collapse;">
-          <tr><td style="padding:6px 0; color:#8a6d55; width:150px; vertical-align:top;">Date</td><td style="padding:6px 0;">{html.escape(date_evt)}</td></tr>
-          <tr><td style="padding:6px 0; color:#8a6d55; vertical-align:top;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
+          <tr><td style="padding:6px 0; color:#666; width:150px; vertical-align:top;">Date</td><td style="padding:6px 0;">{html.escape(date_evt)}</td></tr>
+          <tr><td style="padding:6px 0; color:#666; vertical-align:top;">Lieu</td><td style="padding:6px 0;">{html.escape(ville)}</td></tr>
           {details_rows}
-          <tr><td style="padding:6px 0; color:#8a6d55; vertical-align:top;">Demande</td><td style="padding:6px 0; white-space:pre-wrap;">{html.escape(message)}</td></tr>
+          <tr><td style="padding:6px 0; color:#666; vertical-align:top;">Demande</td><td style="padding:6px 0; white-space:pre-wrap;">{html.escape(message)}</td></tr>
         </table>
       </div>
-      <div style="padding:8px 0; border-top:1px solid #f0d7b0;">
-        <div style="font-weight:bold; color:#75451f;">Votre fiche sur notre plateforme (photos, description, vidéo) :</div>
+      <div style="padding:8px 0; border-top:1px solid #e0e0e0;">
+        <div style="font-weight:bold; color:#1b5e20;">Votre fiche sur notre plateforme (photos, description, vidéo) :</div>
         <ul style="padding-left:18px; margin:6px 0 0 0;">{_html_fiches_promo(fiches)}</ul>
       </div>
       <p style="margin:16px 0 12px 0;">Nous vous remercions de nous confirmer votre disponibilité pour cette date et de nous adresser votre devis en réponse à ce courriel, en précisant ce qu'il comprend (nombre d'intervenants, sonorisation, charges, déplacement).</p>
@@ -11293,9 +11293,9 @@ def admin_devis_groupe_envoyer():
       <p style="margin:0 0 12px 0;">Je me permets également de vous préciser que, si notre client venait à concrétiser une réservation avec votre compagnie, un commissionnement serait appliqué en supplément de votre tarif et directement facturé au client (entre 5 et 15 %). Aucune commission ne vous est demandée : elle est entièrement supportée par l'organisateur et permet d'assurer la maintenance de la plateforme et du site. Votre tarif reste donc intégralement celui de votre devis.</p>
       <p style="margin:0 0 12px 0;">Nous restons à votre disposition pour toute question.</p>
       <p style="margin:12px 0 0 0;">Spectacle'ment Vôtre | Jean</p>
-      <p style="margin:12px 0 0 0;">Contact compagnie : <a href="mailto:laureline@spectacleanimation.fr" style="color:#75451f;font-weight:bold;">laureline@spectacleanimation.fr</a></p>
+      <p style="margin:12px 0 0 0;">Contact compagnie : <a href="mailto:laureline@spectacleanimation.fr" style="color:#1b5e20;font-weight:bold;">laureline@spectacleanimation.fr</a></p>
     </div>
-    <p style="text-align:center;color:#8a6d55;font-size:12px;margin:14px 0 0 0;">Spectacle'ment Vôtre · spectacleanimation.fr</p>
+    <p style="text-align:center;color:#999;font-size:12px;margin:14px 0 0 0;">Spectacle'ment Vôtre · spectacleanimation.fr</p>
   </div>
 </body></html>"""
         try:

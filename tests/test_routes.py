@@ -110,6 +110,41 @@ class TestShowDetailContact:
         assert "06 23 45 67 89" not in html
 
 
+class TestDemandeDevisChampsObligatoires:
+    """Demande de devis : le téléphone, la date et le budget sont obligatoires."""
+
+    FORM = {
+        "nom": "Léa", "structure": "Mairie test", "email": "lea@example.test", "code_postal": "48000",
+        "telephone": "0612345678", "date_manifestation": "2027-02-06",
+        "budget": "730 à 930 € — Artiste / spectacle local (région / dpt)", "message": "Bonjour",
+    }
+
+    @pytest.mark.parametrize("champ", ["telephone", "date_manifestation", "budget"])
+    def test_refuse_sans_telephone_date_ou_budget(self, app, client, normal_user, champ):
+        from models import db
+        from models.models import Show
+
+        show = Show(title="Spectacle devis", user=normal_user, approved=True)
+        db.session.add(show)
+        db.session.commit()
+        data = {k: v for k, v in self.FORM.items() if k != champ}
+        with app.mail.record_messages() as outbox:
+            resp = client.post(f"/demande-devis/{show.id}", data=data)
+        assert resp.status_code == 200
+        assert "téléphone, date, budget, message" in resp.get_data(as_text=True)
+        assert outbox == []
+
+    def test_accepte_une_demande_avec_telephone_et_budget(self, client, normal_user):
+        from models import db
+        from models.models import Show
+
+        show = Show(title="Spectacle devis", user=normal_user, approved=True)
+        db.session.add(show)
+        db.session.commit()
+        resp = client.post(f"/demande-devis/{show.id}", data=self.FORM)
+        assert resp.status_code == 302
+
+
 class TestShowSiegeCarte:
     """Bouton « Voir le siège sur la carte » et sa page de carte."""
 
