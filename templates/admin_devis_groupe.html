@@ -34,6 +34,8 @@
     Recherchez les compagnies par nom, spectacle, région ou département, puis cochez celles à consulter. Chaque compagnie reçoit un courriel séparé, sans voir les autres destinataires ni vos clients. Ses réponses vous arrivent directement.
   </div>
 
+  <a href="{{ url_for('admin_demandes_devis_export_csv') }}" style="display:inline-block; margin:0 0 20px 0; padding:8px 16px; background:#4caf50; color:#fff; border-radius:8px; text-decoration:none; font-weight:600; font-size:0.9rem;">⬇️ Exporter toutes les demandes de devis (CSV)</a>
+
   <form method="POST" action="{{ url_for('admin_devis_groupe_envoyer') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 

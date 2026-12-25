@@ -4,6 +4,21 @@ try:
 except ImportError:
     Mail = None
     MailMessage = None
+
+if Mail:
+    class MailAvecAdressesBloquees(Mail):
+        """Retire les adresses de MAIL_ADRESSES_BLOQUEES de tout courriel avant envoi ; ignore le courriel s'il n'a plus de destinataire."""
+
+        def send(self, message):
+            bloquees = {a.lower() for a in current_app.config.get("MAIL_ADRESSES_BLOQUEES", [])}
+            if bloquees:
+                message.recipients = [a for a in message.recipients if a.lower() not in bloquees]
+                message.cc = [a for a in message.cc if a.lower() not in bloquees]
+                message.bcc = [a for a in message.bcc if a.lower() not in bloquees]
+                if not (message.recipients or message.cc or message.bcc):
+                    current_app.logger.info("[MAIL] Courriel ignoré : destinataires bloqués")
+                    return
+            return super().send(message)
 # Import optionnel de Flask-Talisman
 try:
     from flask_talisman import Talisman
@@ -90,7 +105,7 @@ from config import Config
 from models import db
 from models.models import (
     User, Show, PageVisit, VisitorLog, VisitorDailyStat, Review, Conversation, Message, ShowView,
-    Notification, PresignedUrlCache, Adhesion, AppareilConfiance, FORMULES_ABONNEMENT,
+    Notification, PresignedUrlCache, Adhesion, AppareilConfiance, DemandeDevis, FORMULES_ABONNEMENT,
     FORMULE_ABO_DEFAUT, FORMULE_ABO_AVEC_TELEPHONE, FORMULE_ABO_SANS_TELEPHONE,
 )
 from seo_cities import FRENCH_CITIES, get_city_by_slug, get_all_city_slugs, get_neighbor_cities, get_city_seo_data, get_category_seo_data
@@ -770,7 +785,7 @@ def create_app() -> Flask:
     # Mail (optionnel)
     if Mail:
         try:
-            app.mail = Mail(app)  # type: ignore[attr-defined]
+            app.mail = MailAvecAdressesBloquees(app)  # type: ignore[attr-defined]
             # NOTE: éviter toute connexion réseau au démarrage (fragilise le déploiement/CI).
             # Si vous voulez tester SMTP, activer explicitement:
             # MAIL_SMTP_TEST_ON_STARTUP=1 (idéalement uniquement en production)
@@ -4776,6 +4791,14 @@ def register_routes(app: Flask) -> None:
             if not _re.match(r"^\d{5}$", code_postal):
                 flash("Veuillez saisir un code postal valide (5 chiffres).", "danger")
                 return render_template("demande_devis.html", show=show, user=current_user())
+
+            _enregistrer_demande_devis(
+                source="formulaire_public", show_id=show.id, spectacle=show.title,
+                nom=nom, structure=structure, email=email, telephone=telephone,
+                code_postal=code_postal, ville=ville, region=region, departement=departement,
+                date_manifestation=date_manifestation, budget=budget, type_lieu=type_lieu,
+                preference_local=preference_local, message=message,
+            )
 
             # Envoi email à la compagnie + admin en copie
             if getattr(current_app, "mail", None) and current_app.config.get("MAIL_USERNAME"):
@@ -11192,6 +11215,15 @@ def _lignes_details_devis(type_lieu, budget, region, departement):
             lignes += f'<tr><td style="padding:6px 0; color:#666; width:150px; vertical-align:top;">{libelle}</td><td style="padding:6px 0;">{html.escape(valeur)}</td></tr>\n      '
     return lignes
 
+def _enregistrer_demande_devis(**champs):
+    """Conserve une demande de devis en base pour l'export CSV. Une erreur ici ne bloque jamais l'envoi des courriels."""
+    try:
+        db.session.add(DemandeDevis(**champs))
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.error(f"[DEVIS] Demande non conservée en base : {e}")
+
 def _recap_devis_groupe_admin(destinataires, ville, date_evt, message, contactees, echecs, details_rows=""):
     """Récapitulatif unique à l'administrateur : compagnies contactées avec leurs fiches promo, et échecs."""
     lignes = "".join(
@@ -11312,6 +11344,15 @@ def admin_devis_groupe_envoyer():
             current_app.logger.error(f"[DEVIS] Envoi impossible à {cie.email} : {e}")
             echecs.append(nom_cie)
 
+    _enregistrer_demande_devis(
+        source="devis_groupe",
+        spectacle="; ".join(titre for fiches in fiches_par_cie.values() for titre, _ in fiches),
+        ville=ville, date_manifestation=date_evt, budget=budget, type_lieu=type_lieu,
+        region=region, departement=departement, message=message,
+        compagnies_contactees="; ".join(nom for nom, _ in contactees),
+        compagnies_echecs="; ".join(echecs),
+    )
+
     if envoyes and destinataires_recap:
         try:
             _recap_devis_groupe_admin(destinataires_recap, ville, date_evt, message, contactees, echecs, details_rows)
@@ -11323,6 +11364,75 @@ def admin_devis_groupe_envoyer():
     if echecs:
         flash("Non envoyée à : " + ", ".join(echecs), "warning")
     return redirect(url_for("admin_devis_groupe"))
+
+@app.route("/admin/demandes-devis/export.csv", methods=["GET"])
+@login_required
+@admin_required
+def admin_demandes_devis_export_csv():
+    """Export CSV de toutes les demandes de devis (formulaire public et devis groupé), de la plus ancienne à la plus récente."""
+    import csv as _csv
+    import io
+    from flask import Response
+
+    demandes = DemandeDevis.query.order_by(DemandeDevis.created_at.asc(), DemandeDevis.id.asc()).all()
+    libelles_source = {"formulaire_public": "Formulaire public", "devis_groupe": "Devis groupé"}
+
+    output = io.StringIO()
+    # BOM UTF-8 pour qu'Excel ouvre proprement les accents
+    output.write("\ufeff")
+    writer = _csv.writer(output, delimiter=";", quoting=_csv.QUOTE_MINIMAL)
+    writer.writerow([
+        "Date de la demande",
+        "Origine",
+        "Spectacle(s)",
+        "Nom",
+        "Structure",
+        "Email",
+        "Téléphone",
+        "Code postal",
+        "Ville",
+        "Région",
+        "Département",
+        "Date de la manifestation",
+        "Budget",
+        "Type de lieu",
+        "Préférence artiste local",
+        "Message",
+        "Compagnies contactées",
+        "Échecs d'envoi",
+    ])
+    for d in demandes:
+        writer.writerow([
+            d.created_at.strftime("%d/%m/%Y %H:%M") if d.created_at else "",
+            libelles_source.get(d.source, d.source or ""),
+            d.spectacle or "",
+            d.nom or "",
+            d.structure or "",
+            d.email or "",
+            d.telephone or "",
+            d.code_postal or "",
+            d.ville or "",
+            d.region or "",
+            d.departement or "",
+            d.date_manifestation or "",
+            d.budget or "",
+            d.type_lieu or "",
+            "" if d.preference_local is None else ("Oui" if d.preference_local else "Non"),
+            d.message or "",
+            d.compagnies_contactees or "",
+            d.compagnies_echecs or "",
+        ])
+
+    csv_bytes = output.getvalue().encode("utf-8")
+    output.close()
+
+    return Response(
+        csv_bytes,
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="demandes-devis.csv"',
+        },
+    )
 
 def _selection_client_payload(ids, show_ids):
     """Compagnies cochées : seuls les spectacles cochés (approuvés, avec fiche et page de demande de devis)."""

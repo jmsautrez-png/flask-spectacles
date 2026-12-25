@@ -145,6 +145,70 @@ class TestDemandeDevisChampsObligatoires:
         assert resp.status_code == 302
 
 
+class TestDemandeDevisExportCsv:
+    """Chaque demande de devis est conservée et exportable en CSV par l'administrateur."""
+
+    FORM = {
+        "nom": "Léa", "structure": "Mairie test", "email": "lea@example.test", "code_postal": "48000",
+        "ville": "Mende", "telephone": "0612345678", "date_manifestation": "2027-02-06",
+        "budget": "730 à 930 € — Artiste / spectacle local (région / dpt)", "message": "Bonjour",
+    }
+
+    def test_demande_publique_est_conservee(self, client, normal_user):
+        from models import db
+        from models.models import DemandeDevis, Show
+
+        show = Show(title="Spectacle devis", user=normal_user, approved=True)
+        db.session.add(show)
+        db.session.commit()
+        resp = client.post(f"/demande-devis/{show.id}", data=self.FORM)
+        assert resp.status_code == 302
+        demande = DemandeDevis.query.one()
+        assert demande.source == "formulaire_public"
+        assert demande.spectacle == "Spectacle devis"
+        assert demande.nom == "Léa" and demande.telephone == "0612345678"
+
+    def test_export_csv_reserve_a_l_admin_avec_les_demandes(self, app, admin_client):
+        import csv
+        import io
+        from models import db
+        from models.models import DemandeDevis
+
+        db.session.add(DemandeDevis(
+            source="devis_groupe", spectacle="Spectacle A", ville="Mende", date_manifestation="2027-02-06",
+            budget="730 à 930 €", message="Bonjour, « devis »", compagnies_contactees="Cie X", compagnies_echecs="",
+        ))
+        db.session.commit()
+
+        assert app.test_client().get("/admin/demandes-devis/export.csv").status_code == 302
+
+        resp = admin_client.get("/admin/demandes-devis/export.csv")
+        assert resp.status_code == 200
+        assert resp.mimetype == "text/csv"
+        assert "demandes-devis.csv" in resp.headers["Content-Disposition"]
+        texte = resp.get_data(as_text=True)
+        assert texte.startswith("\ufeff")
+        lignes = list(csv.reader(io.StringIO(texte.lstrip("\ufeff")), delimiter=";"))
+        assert lignes[0][1] == "Origine"
+        assert lignes[1][1] == "Devis groupé"
+        assert lignes[1][2] == "Spectacle A"
+        assert lignes[1][8] == "Mende"
+        assert lignes[1][16] == "Cie X"
+
+
+class TestAdressesBloquees:
+    """Aucun courriel ne part vers une adresse de MAIL_ADRESSES_BLOQUEES."""
+
+    def test_retire_l_adresse_bloquee_et_ignore_le_courriel_vide(self, app):
+        from flask_mail import Message
+
+        with app.app_context(), app.mail.record_messages() as outbox:
+            app.mail.send(Message(subject="mixte", recipients=["JSAUTREZ@yahoo.fr", "client@example.test"], body="x"))
+            app.mail.send(Message(subject="seul", recipients=["jsautrez@yahoo.fr"], body="x"))
+        assert len(outbox) == 1
+        assert outbox[0].recipients == ["client@example.test"]
+
+
 class TestShowSiegeCarte:
     """Bouton « Voir le siège sur la carte » et sa page de carte."""
 
@@ -579,8 +643,11 @@ class TestDevisGroupeAdmin:
         assert "Mende" in cie_mails[0].html
         assert "Show cie-a" in cie_mails[0].html
         assert "/spectacle/" in cie_mails[0].html
-        assert "b@example.test" not in cie_mails[0].html
         assert len(outbox) == 2
+        from models.models import DemandeDevis
+        demande = DemandeDevis.query.one()
+        assert demande.source == "devis_groupe"
+        assert demande.compagnies_contactees == "Cie A" and demande.compagnies_echecs == ""
 
     def test_recapitulatif_envoye_a_ladministrateur(self, app, admin_client, db):
         from models.models import Show

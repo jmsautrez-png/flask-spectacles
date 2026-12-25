@@ -414,6 +414,32 @@ class SelectionClient(db.Model):
         return len(json.loads(self.compagnies_json or "[]"))
 
 
+# Demande de devis reçue (formulaire public ou devis groupé), conservée pour l'export CSV
+class DemandeDevis(db.Model):
+    __tablename__ = "demande_devis"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    source = db.Column(db.String(30), nullable=False)  # "formulaire_public" ou "devis_groupe"
+    show_id = db.Column(db.Integer, nullable=True)
+    spectacle = db.Column(db.Text, nullable=True)  # Titre(s) du/des spectacle(s) demandé(s)
+    nom = db.Column(db.String(150), nullable=True)
+    structure = db.Column(db.String(200), nullable=True)
+    email = db.Column(db.String(255), nullable=True)
+    telephone = db.Column(db.String(50), nullable=True)
+    code_postal = db.Column(db.String(10), nullable=True)
+    ville = db.Column(db.String(150), nullable=True)
+    region = db.Column(db.String(100), nullable=True)
+    departement = db.Column(db.String(10), nullable=True)
+    date_manifestation = db.Column(db.String(100), nullable=True)
+    budget = db.Column(db.String(100), nullable=True)
+    type_lieu = db.Column(db.String(100), nullable=True)
+    preference_local = db.Column(db.Boolean, nullable=True)  # None pour le devis groupé
+    message = db.Column(db.Text, nullable=True)
+    compagnies_contactees = db.Column(db.Text, nullable=True)  # Devis groupé uniquement
+    compagnies_echecs = db.Column(db.Text, nullable=True)  # Devis groupé uniquement
+
+
 # Modèle pour le compteur de visites de la page d'accueil
 class PageVisit(db.Model):
     __tablename__ = "page_visit"
