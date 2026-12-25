@@ -75,7 +75,7 @@ def other_client(client, other_user):
 @pytest.fixture
 def reviewer_client(client, db):
     """Client connecté en tant qu'organisateur ayant une raison sociale (affichée dans les avis)."""
-    user = User(username="marie", raison_sociale="Cabinet médical", is_admin=False, email="marie@test.com")
+    user = User(username="marie", raison_sociale="Cabinet médical", is_admin=False, is_organisateur=True, email="marie@test.com")
     user.set_password("mariepass")
     db.session.add(user)
     db.session.commit()
@@ -87,9 +87,9 @@ def reviewer_client(client, db):
 class TestReviewSystem:
     """Tests du système de notation / avis."""
 
-    def test_submit_review_valid(self, owner_client, db, approved_show):
-        """Soumission d'un avis valide : le nom affiché est celui du compte connecté."""
-        resp = owner_client.post(
+    def test_submit_review_valid(self, reviewer_client, db, approved_show):
+        """Soumission d'un avis valide par un organisateur : le nom affiché est celui du compte."""
+        resp = reviewer_client.post(
             f"/show/{approved_show.id}/review",
             data={"rating": "4", "comment": "Super spectacle !"},
             follow_redirects=True,
@@ -97,7 +97,7 @@ class TestReviewSystem:
         assert resp.status_code == 200
         review = Review.query.first()
         assert review is not None
-        assert review.author_name == "Compagnie Test"
+        assert review.author_name == "Cabinet médical"
         assert review.user_id is not None
         assert review.rating == 4
         assert review.comment == "Super spectacle !"
@@ -113,9 +113,9 @@ class TestReviewSystem:
         assert "/login" in resp.headers["Location"]
         assert Review.query.count() == 0
 
-    def test_submit_review_sans_raison_sociale_refuse(self, other_client, db, approved_show):
-        """Un compte connecté sans raison sociale (non compagnie) ne peut pas laisser d'avis."""
-        resp = other_client.post(
+    def test_submit_review_compagnie_refuse(self, owner_client, db, approved_show):
+        """Une compagnie inscrite (non organisateur) ne peut pas laisser d'avis."""
+        resp = owner_client.post(
             f"/show/{approved_show.id}/review",
             data={"rating": "5", "comment": "Top"},
         )
@@ -134,45 +134,45 @@ class TestReviewSystem:
         assert "Cabinet médical" in notif.body
         assert Review.query.one().author_name == "Cabinet médical"
 
-    def test_submit_review_invalid_rating(self, owner_client, db, approved_show):
+    def test_submit_review_invalid_rating(self, reviewer_client, db, approved_show):
         """Un avis avec note invalide est rejeté."""
-        owner_client.post(
+        reviewer_client.post(
             f"/show/{approved_show.id}/review",
             data={"rating": "6", "comment": ""},
             follow_redirects=True,
         )
         assert Review.query.count() == 0
 
-    def test_submit_review_invalid_rating_zero(self, owner_client, db, approved_show):
+    def test_submit_review_invalid_rating_zero(self, reviewer_client, db, approved_show):
         """Un avis avec note 0 est rejeté."""
-        owner_client.post(
+        reviewer_client.post(
             f"/show/{approved_show.id}/review",
             data={"rating": "0", "comment": ""},
             follow_redirects=True,
         )
         assert Review.query.count() == 0
 
-    def test_submit_review_unapproved_show_404(self, owner_client, db, unapproved_show):
+    def test_submit_review_unapproved_show_404(self, reviewer_client, db, unapproved_show):
         """Impossible de noter un spectacle non validé."""
-        resp = owner_client.post(
+        resp = reviewer_client.post(
             f"/show/{unapproved_show.id}/review",
             data={"rating": "5", "comment": ""},
             follow_redirects=False,
         )
         assert resp.status_code == 404
 
-    def test_submit_review_nonexistent_show_404(self, owner_client, db):
+    def test_submit_review_nonexistent_show_404(self, reviewer_client, db):
         """Avis sur spectacle inexistant renvoie 404."""
-        resp = owner_client.post(
+        resp = reviewer_client.post(
             "/show/99999/review",
             data={"rating": "5", "comment": ""},
         )
         assert resp.status_code == 404
 
-    def test_comment_truncated_at_1000(self, owner_client, db, approved_show):
+    def test_comment_truncated_at_1000(self, reviewer_client, db, approved_show):
         """Le commentaire est tronqué à 1000 caractères."""
         long_comment = "A" * 1500
-        owner_client.post(
+        reviewer_client.post(
             f"/show/{approved_show.id}/review",
             data={"rating": "3", "comment": long_comment},
             follow_redirects=True,

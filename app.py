@@ -12402,7 +12402,7 @@ def admin_adhesion_send_invoice(adhesion_id):
 @app.route("/show/<int:show_id>/review", methods=["POST"])
 @login_required
 def submit_review(show_id):
-    """Soumettre un avis sur un spectacle. Réservé aux compagnies inscrites (raison sociale renseignée) : le nom affiché est celui de la compagnie."""
+    """Soumettre un avis sur un spectacle. Réservé aux organisateurs connectés (mairies, écoles…) : les compagnies ne peuvent pas noter. Le nom affiché est celui du compte."""
     show = Show.query.get_or_404(show_id)
     if not show.approved:
         abort(404)
@@ -12413,10 +12413,10 @@ def submit_review(show_id):
     if not u:
         flash("Veuillez vous connecter pour laisser un avis.", "warning")
         return redirect(url_for("login", next=_show_url))
-    author = (u.raison_sociale or "").strip()
-    if not author:
-        flash("Seules les compagnies inscrites peuvent laisser un avis. Renseignez la raison sociale de votre compagnie dans votre profil.", "warning")
+    if not u.is_organisateur:
+        flash("Seuls les organisateurs peuvent laisser un avis. Les compagnies ne peuvent pas noter les spectacles.", "warning")
         return redirect(_show_url)
+    author = (u.raison_sociale or u.username or "").strip()
     rating_str = request.form.get("rating", "")
     comment = request.form.get("comment", "").strip()
 

@@ -383,12 +383,12 @@
         {% endif %}
 
         <!-- Formulaire d'avis -->
-        {% if user and user.raison_sociale %}
+        {% if user and user.is_organisateur %}
         <details style="margin-top:20px;">
           <summary style="cursor:pointer; color:var(--primary); font-weight:600; padding:12px 0;">✍️ Laisser un avis</summary>
           <form method="post" action="{{ url_for('submit_review', show_id=show.id) }}" onsubmit="if(!this.querySelector('input[name=rating]:checked')){alert('Merci de sélectionner une note (1 à 5 étoiles).');return false;}" style="margin-top:12px; padding:20px; background:var(--panel); border:1px solid var(--border); border-radius:10px;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-            <p style="margin:0 0 14px 0; color:var(--muted);">Votre avis sera publié au nom de la compagnie « <strong style="color:var(--text);">{{ user.raison_sociale }}</strong> ».</p>
+            <p style="margin:0 0 14px 0; color:var(--muted);">Votre avis sera publié sous le nom « <strong style="color:var(--text);">{{ user.raison_sociale or user.username }}</strong> ».</p>
               <label style="display:block; margin-bottom:8px; color:var(--text); font-weight:500;">Note *</label>
               <div class="star-rating" style="display:flex; gap:4px; flex-direction:row-reverse; justify-content:flex-end;">
                 {% for i in range(5, 0, -1) %}
@@ -406,11 +406,11 @@
         </details>
                     {% elif user %}
                     <p style="margin-top:20px; color:var(--muted);">
-                      Seules les compagnies inscrites peuvent laisser un avis. <a href="{{ url_for('profil_compte') }}" style="color:var(--primary); font-weight:600;">Renseignez la raison sociale de votre compagnie</a> dans votre profil.
+                      Les compagnies ne peuvent pas laisser d'avis sur les spectacles. Seuls les organisateurs inscrits (mairies, écoles…) peuvent noter.
                     </p>
                     {% else %}
                     <p style="margin-top:20px; color:var(--muted);">
-                      <a href="{{ url_for('login', next=request.path) }}" style="color:var(--primary); font-weight:600;">Connectez-vous</a> en tant que compagnie inscrite pour laisser un avis.
+                      <a href="{{ url_for('login', next=request.path) }}" style="color:var(--primary); font-weight:600;">Connectez-vous</a> en tant qu'organisateur pour laisser un avis.
                     </p>
                     {% endif %}
       </div>
