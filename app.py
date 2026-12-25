@@ -12400,22 +12400,27 @@ def admin_adhesion_send_invoice(adhesion_id):
 # ── 5.1  Système de notation / avis ─────────────────────────────────
 
 @app.route("/show/<int:show_id>/review", methods=["POST"])
+@login_required
 def submit_review(show_id):
-    """Soumettre un avis sur un spectacle."""
+    """Soumettre un avis sur un spectacle. Réservé aux compagnies inscrites (raison sociale renseignée) : le nom affiché est celui de la compagnie."""
     show = Show.query.get_or_404(show_id)
     if not show.approved:
         abort(404)
 
     _show_url = url_for("show_detail_seo", slug=show_slug(show))
 
-    author = request.form.get("author_name", "").strip()
+    u = current_user()
+    if not u:
+        flash("Veuillez vous connecter pour laisser un avis.", "warning")
+        return redirect(url_for("login", next=_show_url))
+    author = (u.raison_sociale or "").strip()
+    if not author:
+        flash("Seules les compagnies inscrites peuvent laisser un avis. Renseignez la raison sociale de votre compagnie dans votre profil.", "warning")
+        return redirect(_show_url)
     rating_str = request.form.get("rating", "")
     comment = request.form.get("comment", "").strip()
 
     # Validation
-    if not author or len(author) < 2:
-        flash("Merci d'indiquer votre nom (2 caractères minimum).", "warning")
-        return redirect(_show_url)
     if not rating_str.isdigit() or not (1 <= int(rating_str) <= 5):
         flash("Merci de sélectionner une note entre 1 et 5 étoiles.", "warning")
         return redirect(_show_url)
@@ -12424,10 +12429,9 @@ def submit_review(show_id):
     if len(comment) > 1000:
         comment = comment[:1000]
 
-    u = current_user()
     review = Review(
         show_id=show_id,
-        user_id=u.id if u else None,
+        user_id=u.id,
         author_name=author,
         rating=int(rating_str),
         comment=comment or None,

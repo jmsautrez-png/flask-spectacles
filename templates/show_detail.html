@@ -383,15 +383,12 @@
         {% endif %}
 
         <!-- Formulaire d'avis -->
+        {% if user and user.raison_sociale %}
         <details style="margin-top:20px;">
           <summary style="cursor:pointer; color:var(--primary); font-weight:600; padding:12px 0;">✍️ Laisser un avis</summary>
           <form method="post" action="{{ url_for('submit_review', show_id=show.id) }}" onsubmit="if(!this.querySelector('input[name=rating]:checked')){alert('Merci de sélectionner une note (1 à 5 étoiles).');return false;}" style="margin-top:12px; padding:20px; background:var(--panel); border:1px solid var(--border); border-radius:10px;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-            <div style="margin-bottom:14px;">
-              <label style="display:block; margin-bottom:4px; color:var(--text); font-weight:500;">Votre nom *</label>
-              <input type="text" name="author_name" required minlength="2" maxlength="100" placeholder="Votre nom ou organisation" style="width:100%; padding:10px 14px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:1rem; box-sizing:border-box;" {% if user %}value="{{ user.raison_sociale or user.username }}"{% endif %}>
-            </div>
-            <div style="margin-bottom:14px;">
+            <p style="margin:0 0 14px 0; color:var(--muted);">Votre avis sera publié au nom de la compagnie « <strong style="color:var(--text);">{{ user.raison_sociale }}</strong> ».</p>
               <label style="display:block; margin-bottom:8px; color:var(--text); font-weight:500;">Note *</label>
               <div class="star-rating" style="display:flex; gap:4px; flex-direction:row-reverse; justify-content:flex-end;">
                 {% for i in range(5, 0, -1) %}
@@ -407,6 +404,15 @@
             <button type="submit" style="padding:12px 28px; border:none; border-radius:8px; background:var(--primary); color:#fff; font-weight:600; font-size:1rem; cursor:pointer; transition:opacity 0.2s;">Envoyer mon avis</button>
           </form>
         </details>
+                    {% elif user %}
+                    <p style="margin-top:20px; color:var(--muted);">
+                      Seules les compagnies inscrites peuvent laisser un avis. <a href="{{ url_for('profil_compte') }}" style="color:var(--primary); font-weight:600;">Renseignez la raison sociale de votre compagnie</a> dans votre profil.
+                    </p>
+                    {% else %}
+                    <p style="margin-top:20px; color:var(--muted);">
+                      <a href="{{ url_for('login', next=request.path) }}" style="color:var(--primary); font-weight:600;">Connectez-vous</a> en tant que compagnie inscrite pour laisser un avis.
+                    </p>
+                    {% endif %}
       </div>
 
       <!-- Download File supprimé -->
