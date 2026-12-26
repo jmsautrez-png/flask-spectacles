@@ -348,7 +348,7 @@ def test_maintenance_button_deletes_only_old_companies_without_show(client, admi
     mail = FakeMail()
     monkeypatch.setattr(app_module.app, "mail", mail)
     recap_calls = []
-    monkeypatch.setattr(app_module, "notify_admin_show_deletion", lambda *args: recap_calls.append(args))
+    monkeypatch.setattr(app_module, "notify_admin_batch_company_deletion", lambda comptes: recap_calls.append(comptes))
 
     def make_user(username, age_days, **kwargs):
         user = User(username=username, password_hash="test", email=f"{username}@example.test",
@@ -358,11 +358,13 @@ def test_maintenance_button_deletes_only_old_companies_without_show(client, admi
         return user.id
 
     old_company = make_user("old-company", 10)
+    protected = make_user("old-protected", 10)
     organisateur = make_user("old-orga", 10, is_organisateur=True)
     recent_company = make_user("recent-company", 1)
     with_show = make_user("old-with-show", 10)
     db.session.add(Show(title="Spectacle", user_id=with_show, approved=True))
     db.session.commit()
+    monkeypatch.setattr(app_module, "MAINTENANCE_PROTECTED_USER_IDS", frozenset({protected}))
 
     with client.session_transaction() as session:
         session["username"] = admin_user.username
@@ -371,8 +373,10 @@ def test_maintenance_button_deletes_only_old_companies_without_show(client, admi
 
     db.session.expire_all()
     assert db.session.get(User, old_company) is None
+    assert db.session.get(User, protected) is not None
     assert db.session.get(User, organisateur) is not None
     assert db.session.get(User, recent_company) is not None
     assert db.session.get(User, with_show) is not None
     assert mail.messages == []
     assert len(recap_calls) == 1
+    assert [c["id"] for c in recap_calls[0]] == [old_company]

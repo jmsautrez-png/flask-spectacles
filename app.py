@@ -10106,6 +10106,60 @@ def _send_inactive_final_email(username: str, email: str) -> None:
         current_app.logger.warning(f"[INACTIVE-MAINT] Email final non envoyé à {email}: {e}")
 
 
+MAINTENANCE_PROTECTED_USER_IDS = frozenset({1, *range(481, 490)})
+
+
+def notify_admin_batch_company_deletion(comptes):
+    """Un seul e-mail récapitulatif admin pour un lot de comptes sans spectacle supprimés.
+
+    comptes : liste de dict {id, username, email}. Ne lève jamais d'exception.
+    """
+    try:
+        if MailMessage is None or not getattr(current_app, "mail", None):
+            return False
+        if not current_app.config.get("MAIL_USERNAME") or not current_app.config.get("MAIL_PASSWORD"):
+            return False
+        admin_email = current_app.config.get("MAIL_DEFAULT_SENDER") or current_app.config.get("MAIL_USERNAME")
+        if not admin_email:
+            return False
+
+        from markupsafe import escape
+
+        nb = len(comptes)
+        cell = "style='padding:6px 10px;border:1px solid #eee;'"
+        rows = "".join(
+            f"<tr><td {cell}>#{escape(str(c['id']))}</td>"
+            f"<td {cell}><strong>{escape(c['username'] or '')}</strong></td>"
+            f"<td {cell}>{escape(c['email'] or '')}</td></tr>"
+            for c in comptes
+        )
+        now_str = datetime.utcnow().strftime("%d/%m/%Y %H:%M UTC")
+        body_html = f"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"></head>
+<body style="font-family:Arial,sans-serif;color:#333;max-width:640px;margin:0 auto;">
+  <h2 style="margin:0 0 12px;">Suppression de compagnies sans spectacle</h2>
+  <p style="margin:0 0 12px;">Maintenance manuelle : comptes supprimés directement, sans préavis ni e-mail aux comptes.</p>
+  <p style="margin:0 0 4px;"><strong>{nb} compte(s) supprimé(s) :</strong></p>
+  <table style="border-collapse:collapse;width:100%;font-size:14px;">
+    <tr style="background:#f5f5f5;">
+      <th style="padding:6px 10px;border:1px solid #eee;text-align:left;">ID</th>
+      <th style="padding:6px 10px;border:1px solid #eee;text-align:left;">Compte</th>
+      <th style="padding:6px 10px;border:1px solid #eee;text-align:left;">E-mail</th>
+    </tr>
+    {rows}
+  </table>
+  <p style="color:#999;font-size:12px;margin-top:20px;">Notification automatique — {now_str}</p>
+</body></html>"""
+
+        msg = MailMessage(subject=f"Suppression de {nb} compagnie(s) sans spectacle", recipients=[admin_email])
+        msg.html = body_html
+        current_app.mail.send(msg)
+        return True
+    except Exception as e:
+        print(f"[NOTIF ADMIN] ⚠️ Récapitulatif de lot non envoyé (non bloquant): {e}")
+        return False
+
+
 @app.route("/admin/inactive-users/maintenance", methods=["GET", "POST"])
 @login_required
 @admin_required
@@ -10131,8 +10185,6 @@ def admin_run_inactive_users_maintenance():
     now = datetime.utcnow()
     seuil_inscription = now - timedelta(days=7)
     max_delete = 15
-    deleted = 0
-    errors = 0
 
     def comptes_eligibles():
         return User.query.filter(
@@ -10142,11 +10194,15 @@ def admin_run_inactive_users_maintenance():
             User.created_at <= seuil_inscription,
             ~User.shows.any(),
             ~User.id.in_(separate_notices),
+            ~User.id.in_(MAINTENANCE_PROTECTED_USER_IDS),
         )
 
-    for u in comptes_eligibles().order_by(User.created_at.asc()).limit(max_delete).all():
-        uid, username, email = u.id, u.username, u.email
-        try:
+    lot = comptes_eligibles().order_by(User.created_at.asc()).limit(max_delete).all()
+    supprimes = []
+    errors = 0
+    try:
+        for u in lot:
+            uid = u.id
             DemandeAnimation.query.filter_by(user_id=uid).update({"user_id": None})
             VisitorLog.query.filter_by(user_id=uid).update({"user_id": None})
             for conv in Conversation.query.filter(
@@ -10156,23 +10212,18 @@ def admin_run_inactive_users_maintenance():
                 db.session.delete(conv)
             Notification.query.filter_by(user_id=uid).delete()
             Review.query.filter_by(user_id=uid).delete()
+            supprimes.append({"id": uid, "username": u.username, "email": u.email})
             db.session.delete(u)
-            db.session.commit()
-            deleted += 1
-        except Exception as e:
-            db.session.rollback()
-            errors += 1
-            current_app.logger.error(f"[INACTIVE-MAINT] Erreur suppression {uid}: {e}")
-            continue
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        supprimes = []
+        errors = len(lot)
+        current_app.logger.error(f"[INACTIVE-MAINT] Lot annulé ({len(lot)} comptes): {e}")
 
-        try:
-            notify_admin_show_deletion(
-                "Compagnie supprimée sans spectacle (maintenance manuelle, sans préavis)",
-                [],
-                {"username": username, "email": email},
-            )
-        except Exception as e:
-            current_app.logger.error(f"[INACTIVE-MAINT] Recap admin non envoyé pour {uid}: {e}")
+    deleted = len(supprimes)
+    if supprimes:
+        notify_admin_batch_company_deletion(supprimes)
 
     remaining = comptes_eligibles().count()
     flash(
