@@ -380,3 +380,25 @@ def test_maintenance_button_deletes_only_old_companies_without_show(client, admi
     assert mail.messages == []
     assert len(recap_calls) == 1
     assert [c["id"] for c in recap_calls[0]] == [old_company]
+
+
+def test_maintenance_sets_lock_timeout_on_postgresql(client, admin_user, db, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(app_module.app, "mail", FakeMail())
+    statements = []
+    original_execute = db.session.execute
+
+    def recording_execute(statement, *args, **kwargs):
+        statements.append(str(statement))
+        if "SET LOCAL" in str(statement):
+            return None
+        return original_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db.session, "execute", recording_execute)
+    monkeypatch.setattr(db.engine.dialect, "name", "postgresql")
+    with client.session_transaction() as session:
+        session["username"] = admin_user.username
+    response = client.post("/admin/inactive-users/maintenance")
+    assert response.status_code == 302
+    assert "SET LOCAL lock_timeout = '10s'" in statements

@@ -10173,6 +10173,7 @@ def admin_run_inactive_users_maintenance():
         Review, Conversation, Message, Notification, InactiveAccountPurgeNotice,
         DemandeAnimation, VisitorLog,
     )
+    from sqlalchemy import text
 
     separate_notices = db.session.query(InactiveAccountPurgeNotice.user_id).filter(
         InactiveAccountPurgeNotice.status.in_(("sending", "pending")),
@@ -10201,6 +10202,10 @@ def admin_run_inactive_users_maintenance():
     supprimes = []
     errors = 0
     try:
+        # Sur PostgreSQL, un verrou retenu par une autre session fait échouer le lot
+        # après 10 s au lieu de bloquer le worker jusqu'au timeout gunicorn.
+        if db.engine.dialect.name == "postgresql":
+            db.session.execute(text("SET LOCAL lock_timeout = '10s'"))
         for u in lot:
             uid = u.id
             DemandeAnimation.query.filter_by(user_id=uid).update({"user_id": None})
