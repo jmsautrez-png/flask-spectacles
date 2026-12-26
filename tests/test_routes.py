@@ -209,6 +209,30 @@ class TestAdressesBloquees:
         assert outbox[0].recipients == ["client@example.test"]
 
 
+class TestPhotoEnregistreeEtServie:
+    """Une photo uploadée est enregistrée localement puis servie avec un type image."""
+
+    def test_photo_webp_servie_avec_type_image(self, app, tmp_path):
+        import io
+        from PIL import Image
+        from werkzeug.datastructures import FileStorage
+        import app as app_module
+
+        buf = io.BytesIO()
+        Image.new("RGB", (800, 600), (200, 50, 50)).save(buf, "JPEG")
+        app.config["S3_BUCKET"] = None
+        app.config["UPLOAD_FOLDER"] = str(tmp_path / "uploads")
+        app.config["THUMBNAIL_FOLDER"] = str(tmp_path / "thumbnails")
+        fichier = FileStorage(stream=io.BytesIO(buf.getvalue()), filename="photo.jpg", content_type="image/jpeg")
+        with app.app_context():
+            nom = app_module.upload_file_local(fichier)
+        assert (tmp_path / "uploads" / nom).exists()
+
+        reponse = app.test_client().get(f"/uploads/{nom}")
+        assert reponse.status_code == 200
+        assert reponse.mimetype == "image/webp"
+
+
 class TestShowSiegeCarte:
     """Bouton « Voir le siège sur la carte » et sa page de carte."""
 

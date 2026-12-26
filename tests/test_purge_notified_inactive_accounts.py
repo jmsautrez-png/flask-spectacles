@@ -339,3 +339,40 @@ def test_historical_maintenance_leaves_monthly_notice_alone(client, admin_user, 
     assert db.session.get(User, uid) is not None
     db.session.refresh(notice)
     assert notice.status == "pending"
+
+
+def test_maintenance_button_deletes_only_old_companies_without_show(client, admin_user, db, monkeypatch):
+    import app as app_module
+    from models.models import User, Show
+
+    mail = FakeMail()
+    monkeypatch.setattr(app_module.app, "mail", mail)
+    recap_calls = []
+    monkeypatch.setattr(app_module, "notify_admin_show_deletion", lambda *args: recap_calls.append(args))
+
+    def make_user(username, age_days, **kwargs):
+        user = User(username=username, password_hash="test", email=f"{username}@example.test",
+                    created_at=datetime.utcnow() - timedelta(days=age_days), **kwargs)
+        db.session.add(user)
+        db.session.commit()
+        return user.id
+
+    old_company = make_user("old-company", 10)
+    organisateur = make_user("old-orga", 10, is_organisateur=True)
+    recent_company = make_user("recent-company", 1)
+    with_show = make_user("old-with-show", 10)
+    db.session.add(Show(title="Spectacle", user_id=with_show, approved=True))
+    db.session.commit()
+
+    with client.session_transaction() as session:
+        session["username"] = admin_user.username
+    response = client.post("/admin/inactive-users/maintenance")
+    assert response.status_code == 302
+
+    db.session.expire_all()
+    assert db.session.get(User, old_company) is None
+    assert db.session.get(User, organisateur) is not None
+    assert db.session.get(User, recent_company) is not None
+    assert db.session.get(User, with_show) is not None
+    assert mail.messages == []
+    assert len(recap_calls) == 1

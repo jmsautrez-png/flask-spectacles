@@ -37,6 +37,7 @@ from sqlalchemy.orm import joinedload, load_only, Session as SASession
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional, Tuple
+import mimetypes
 import random
 import functools
 import os
@@ -103,6 +104,7 @@ print("✓ Flask importé")
 
 from config import Config
 from models import db
+mimetypes.add_type("image/webp", ".webp")  # Windows/certains OS ne le connaissent pas : sinon servi en octet-stream + nosniff
 from models.models import (
     User, Show, PageVisit, VisitorLog, VisitorDailyStat, Review, Conversation, Message, ShowView,
     Notification, PresignedUrlCache, Adhesion, AppareilConfiance, DemandeDevis, FORMULES_ABONNEMENT,
@@ -10108,10 +10110,14 @@ def _send_inactive_final_email(username: str, email: str) -> None:
 @login_required
 @admin_required
 def admin_run_inactive_users_maintenance():
-    """Exécute manuellement le cycle auto en mode court (par lots) pour éviter les timeouts web."""
+    """Supprime immédiatement les compagnies sans spectacle inscrites depuis plus de 7 jours.
+
+    Sans préavis ni email. Les organisateurs et les comptes ayant un spectacle ne sont pas touchés.
+    Traitement par lots pour éviter les timeouts web.
+    """
     from models.models import (
-        ShowView, Review, Conversation, Message, Notification,
-        InactiveAccountPurgeNotice,
+        Review, Conversation, Message, Notification, InactiveAccountPurgeNotice,
+        DemandeAnimation, VisitorLog,
     )
 
     separate_notices = db.session.query(InactiveAccountPurgeNotice.user_id).filter(
@@ -10123,140 +10129,60 @@ def admin_run_inactive_users_maintenance():
         return redirect(url_for("admin_users"))
 
     now = datetime.utcnow()
-    inactivity_days = 7
-    notice_days = 7
-    max_flag = 25
+    seuil_inscription = now - timedelta(days=7)
     max_delete = 15
-    send_emails = False  # Évite les blocages SMTP pendant une requête web admin.
-    flagged = 0
     deleted = 0
-    restored = 0
     errors = 0
-    remaining_flag_candidates = 0
-    remaining_due_candidates = 0
 
-    # 1) Poser un préavis sur les comptes inactifs jamais prévenus.
-    try:
-        seuil_inscription = now - timedelta(days=inactivity_days)
-        candidates = User.query.filter(
+    def comptes_eligibles():
+        return User.query.filter(
             User.is_admin.is_(False),
-            User.pending_deletion_at.is_(None),
+            User.is_organisateur.is_(False),
+            User.created_at.isnot(None),
             User.created_at <= seuil_inscription,
+            ~User.shows.any(),
             ~User.id.in_(separate_notices),
-        ).order_by(User.created_at.asc()).limit(max_flag).all()
+        )
 
-        for u in candidates:
-            nb_approved = sum(1 for s in u.shows if getattr(s, "approved", False)) if hasattr(u, "shows") else 0
-            if nb_approved > 0:
-                continue
-            deadline = now + timedelta(days=notice_days)
-            u.pending_deletion_at = deadline
-            flagged += 1
-            if send_emails:
-                _send_inactive_notice_email(u.username, u.email or "", deadline.strftime("%d/%m/%Y"))
-
-        db.session.commit()
-
-        remaining_flag_candidates = User.query.filter(
-            User.is_admin.is_(False),
-            User.pending_deletion_at.is_(None),
-            User.created_at <= seuil_inscription,
-            ~User.id.in_(separate_notices),
-        ).count()
-    except Exception as e:
-        db.session.rollback()
-        current_app.logger.error(f"[INACTIVE-MAINT] Erreur phase préavis: {e}")
-        flash(f"❌ Erreur pendant la phase préavis : {e}", "danger")
-        return redirect(url_for("admin_users"))
-
-    # 2) Supprimer les comptes en préavis expiré (ou annuler s'ils ont publié).
-    due_users = User.query.filter(
-        User.pending_deletion_at.isnot(None),
-        User.pending_deletion_at <= now,
-        User.is_admin.is_(False),
-        ~User.id.in_(separate_notices),
-    ).order_by(User.pending_deletion_at.asc()).limit(max_delete).all()
-
-    for u in due_users:
-        nb_approved = sum(1 for s in u.shows if getattr(s, "approved", False)) if hasattr(u, "shows") else 0
-
-        if nb_approved > 0:
-            try:
-                u.pending_deletion_at = None
-                db.session.commit()
-                restored += 1
-            except Exception as e:
-                db.session.rollback()
-                errors += 1
-                current_app.logger.error(f"[INACTIVE-MAINT] Erreur annulation préavis {u.id}: {e}")
-            continue
-
-        username = u.username
-        email = u.email
-
-        shows_info = []
-        if hasattr(u, "shows"):
-            for s in u.shows:
-                shows_info.append({
-                    "id": s.id,
-                    "title": s.title,
-                    "raison_sociale": getattr(s, "raison_sociale", None),
-                    "category": getattr(s, "category", None),
-                    "region": getattr(s, "region", None),
-                })
-
+    for u in comptes_eligibles().order_by(User.created_at.asc()).limit(max_delete).all():
+        uid, username, email = u.id, u.username, u.email
         try:
-            if hasattr(u, "shows"):
-                for show in list(u.shows):
-                    ShowView.query.filter_by(show_id=show.id).delete()
-                    Review.query.filter_by(show_id=show.id).delete()
-                    for conv in Conversation.query.filter_by(show_id=show.id).all():
-                        Message.query.filter_by(conversation_id=conv.id).delete()
-                        db.session.delete(conv)
-                    db.session.delete(show)
-
+            DemandeAnimation.query.filter_by(user_id=uid).update({"user_id": None})
+            VisitorLog.query.filter_by(user_id=uid).update({"user_id": None})
             for conv in Conversation.query.filter(
-                (Conversation.user1_id == u.id) | (Conversation.user2_id == u.id)
+                (Conversation.user1_id == uid) | (Conversation.user2_id == uid)
             ).all():
                 Message.query.filter_by(conversation_id=conv.id).delete()
                 db.session.delete(conv)
-
-            Notification.query.filter_by(user_id=u.id).delete()
-            Review.query.filter_by(user_id=u.id).delete()
+            Notification.query.filter_by(user_id=uid).delete()
+            Review.query.filter_by(user_id=uid).delete()
             db.session.delete(u)
             db.session.commit()
-
             deleted += 1
-            if send_emails:
-                _send_inactive_final_email(username, email or "")
-            notify_admin_show_deletion(
-                "Compte supprimé pour inactivité",
-                shows_info,
-                {"username": username, "email": email},
-            )
         except Exception as e:
             db.session.rollback()
             errors += 1
-            current_app.logger.error(f"[INACTIVE-MAINT] Erreur suppression {u.id}: {e}")
+            current_app.logger.error(f"[INACTIVE-MAINT] Erreur suppression {uid}: {e}")
+            continue
 
-    remaining_due_candidates = User.query.filter(
-        User.pending_deletion_at.isnot(None),
-        User.pending_deletion_at <= now,
-        User.is_admin.is_(False),
-        ~User.id.in_(separate_notices),
-    ).count()
+        try:
+            notify_admin_show_deletion(
+                "Compagnie supprimée sans spectacle (maintenance manuelle, sans préavis)",
+                [],
+                {"username": username, "email": email},
+            )
+        except Exception as e:
+            current_app.logger.error(f"[INACTIVE-MAINT] Recap admin non envoyé pour {uid}: {e}")
 
+    remaining = comptes_eligibles().count()
     flash(
-        f"🧹 Maintenance terminée : {flagged} préavis posés, {deleted} compte(s) supprimé(s), "
-        f"{restored} préavis annulé(s), {errors} erreur(s). "
-        f"Reste à traiter : {remaining_flag_candidates} préavis et {remaining_due_candidates} suppressions.",
+        f"🧹 Suppression directe : {deleted} compagnie(s) sans spectacle supprimée(s), sans préavis ni email. "
+        f"{errors} erreur(s). Reste à traiter : {remaining}.",
         "info" if errors else "success",
     )
     current_app.logger.info(
         f"[INACTIVE-MAINT] Run manuel par {current_user().username}: "
-        f"flagged={flagged}, deleted={deleted}, restored={restored}, errors={errors}, "
-        f"remaining_flag={remaining_flag_candidates}, remaining_due={remaining_due_candidates}, "
-        f"send_emails={send_emails}, max_flag={max_flag}, max_delete={max_delete}"
+        f"deleted={deleted}, errors={errors}, remaining={remaining}, max_delete={max_delete}"
     )
     return redirect(url_for("admin_users"))
 

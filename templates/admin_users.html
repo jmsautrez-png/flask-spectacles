@@ -40,7 +40,7 @@
     </p>
     <div style="display:flex; gap:10px; flex-wrap:wrap;">
       <form method="post" action="{{ url_for('admin_run_inactive_users_maintenance') }}"
-            onsubmit="return confirm('Lancer maintenant la maintenance des comptes inactifs ?\n\n• Pose les préavis 7 jours\n• Supprime les comptes en préavis expiré\n\nContinuer ?')">
+            onsubmit="return confirm('Supprimer maintenant les compagnies sans spectacle inscrites depuis plus de 7 jours ?\n\n• Sans préavis\n• Sans email\n• Les organisateurs ne sont pas concernés\n\nAction irréversible. Continuer ?')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
         <button type="submit" style="background:#0d6efd; color:#fff; border:none; padding:10px 20px; border-radius:8px; cursor:pointer; font-weight:700; font-size:0.95em;">
           🧹 Lancer maintenance inactifs
